@@ -7,7 +7,13 @@ project(matchday
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+find_package(Drogon CONFIG REQUIRED)
+
 add_executable(matchday
     src/main.cpp)
 
-target_compile_features(matchday PRIVATE cxx_std_20)
+set_target_properties(matchday PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF)
+target_link_libraries(matchday PRIVATE Drogon::Drogon)
