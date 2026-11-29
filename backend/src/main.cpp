@@ -1,9 +1,12 @@
 #include <format>
 #include <iostream>
 #include <drogon/drogon.h>
-int main() {
-    constexpr auto version = "0.1.0";
-    std::cout << std::format("Matchday backend {} — build OK\n", version);
-    std::cout << std::format("Drogon linked, sample UUID: {}\n", drogon::utils::getUuid());
+int main(int argc, char* argv[]) {
+   const char* configPath = (argc > 1) ? argv[1] : "config/config.json";
+
+    drogon::app().loadConfigFile(configPath);
+
+    LOG_INFO << "Matchday backend " << MATCHDAY_VERSION << " starting";
+    drogon::app().run();
     return 0;
 }
