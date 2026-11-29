@@ -1,2 +1,8 @@
 # Build output
 build/
+
+# vcpkg (installed packages, if vcpkg is run outside the CMake build)
+vcpkg_installed/
+
+# Editor settings
+.vscode/
