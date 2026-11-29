@@ -15,7 +15,13 @@ set_target_properties(matchday PROPERTIES
     CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS OFF)
-    
+
+option(MATCHDAY_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
+
+target_compile_options(matchday PRIVATE
+    -Wall -Wextra -Wpedantic -Wshadow -Wconversion
+    $<$<BOOL:${MATCHDAY_WARNINGS_AS_ERRORS}>:-Werror>)
+        
 target_include_directories(matchday PRIVATE src)
 
 target_compile_definitions(matchday PRIVATE

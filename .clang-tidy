@@ -1,0 +1,17 @@
+Checks: >
+  -*,
+  bugprone-*,
+  performance-*,
+  modernize-*,
+  readability-*,
+  cppcoreguidelines-*,
+  -modernize-use-trailing-return-type,
+  -readability-identifier-length,
+  -readability-magic-numbers,
+  -cppcoreguidelines-avoid-magic-numbers,
+  -cppcoreguidelines-rvalue-reference-param-not-moved
+# rvalue-reference-param-not-moved: Drogon's handler signature requires
+# `std::function<...>&& callback`, which we invoke rather than move.
+WarningsAsErrors: ''
+HeaderFilterRegex: '.*/backend/src/.*'
+FormatStyle: file
