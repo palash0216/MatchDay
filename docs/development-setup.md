@@ -56,3 +56,34 @@ docker compose exec db psql -U matchday -d matchday   # SQL shell, \q to quit
 ```
 `docker compose down` stops the database (data is kept in the `pgdata` volume).
 `docker compose down -v` also deletes the data.
+
+## 6. Database migrations
+
+Schema changes live in `backend/db/migrations/` as numbered SQL files:
+`V001__initial_schema.sql`, `V002__...sql`, …
+
+Rules:
+- Never edit a migration that has been applied — add a new file instead.
+- Versions must be unique; files are applied in version order.
+
+Run all pending migrations:
+```bash
+cd ~/projects/MatchDay
+set -a; source .env; set +a          # load MATCHDAY_DATABASE_URL into this terminal
+cd backend
+./build/debug/matchday-migrate db/migrations
+```
+
+Check what has been applied:
+```bash
+docker compose exec db psql -U matchday -d matchday -c "SELECT * FROM schema_migrations;"
+```
+
+### Troubleshooting
+- **"MATCHDAY_DATABASE_URL is not set":** load `.env` in the current terminal (see above).
+  Environment variables only exist in the terminal session where they were set.
+- **"password authentication failed":** the Postgres image only reads `POSTGRES_PASSWORD`
+  when the volume is first created. For a local dev database, recreate it with
+  `docker compose down -v && docker compose up -d`, then run the migrations again.
+  To keep the data instead: `ALTER USER matchday WITH PASSWORD '...';`
+- Use only letters and digits in the local password, because special characters break the URL.
