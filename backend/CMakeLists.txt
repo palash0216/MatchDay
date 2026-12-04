@@ -5,26 +5,40 @@ project(matchday
     DESCRIPTION "Matchday backend"
     LANGUAGES CXX)
 
-find_package(Drogon CONFIG REQUIRED)
+option(MATCHDAY_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 
+find_package(Drogon CONFIG REQUIRED)
+find_package(PostgreSQL REQUIRED)
+
+# Settings every Matchday target shares: C++20, include path, warnings.
+function(matchday_configure_target target)
+    set_target_properties(${target} PROPERTIES
+        CXX_STANDARD 20
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF)
+    target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/src)
+    target_compile_options(${target} PRIVATE
+        -Wall -Wextra -Wpedantic -Wshadow -Wconversion
+        $<$<BOOL:${MATCHDAY_WARNINGS_AS_ERRORS}>:-Werror>)
+endfunction()
+
+# --- Library: database migrations (no HTTP; reused by tools and, later, tests)
+add_library(matchday_db STATIC
+    src/db/Migrator.cpp)
+matchday_configure_target(matchday_db)
+target_link_libraries(matchday_db PRIVATE PostgreSQL::PostgreSQL)
+
+# --- Executable: the HTTP server
 add_executable(matchday
     src/main.cpp
     src/api/HealthController.cpp)
-
-set_target_properties(matchday PROPERTIES
-    CXX_STANDARD 20
-    CXX_STANDARD_REQUIRED ON
-    CXX_EXTENSIONS OFF)
-
-option(MATCHDAY_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
-
-target_compile_options(matchday PRIVATE
-    -Wall -Wextra -Wpedantic -Wshadow -Wconversion
-    $<$<BOOL:${MATCHDAY_WARNINGS_AS_ERRORS}>:-Werror>)
-        
-target_include_directories(matchday PRIVATE src)
-
+matchday_configure_target(matchday)
 target_compile_definitions(matchday PRIVATE
     MATCHDAY_VERSION="${PROJECT_VERSION}")
-
 target_link_libraries(matchday PRIVATE Drogon::Drogon)
+
+# --- Executable: the migration runner
+add_executable(matchday-migrate
+    src/tools/migrate_main.cpp)
+matchday_configure_target(matchday-migrate)
+target_link_libraries(matchday-migrate PRIVATE matchday_db)
