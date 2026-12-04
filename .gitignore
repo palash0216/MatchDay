@@ -6,3 +6,6 @@ vcpkg_installed/
 
 # Editor settings
 .vscode/
+
+# Local secrets
+.env
