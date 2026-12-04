@@ -46,3 +46,13 @@ cmake --build --preset debug
   sudo systemctl restart systemd-binfmt
   ```
   then `wsl --shutdown` in PowerShell.
+
+  ## 5. Database (PostgreSQL in Docker)
+```bash
+cp .env.example .env        # then set your own password in .env
+docker compose up -d
+docker compose ps           # wait until STATUS shows (healthy)
+docker compose exec db psql -U matchday -d matchday   # SQL shell, \q to quit
+```
+`docker compose down` stops the database (data is kept in the `pgdata` volume).
+`docker compose down -v` also deletes the data.
