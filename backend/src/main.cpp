@@ -1,7 +1,18 @@
 #include <drogon/drogon.h>
+#include <drogon/orm/DbClient.h>
+#include <drogon/orm/Exception.h>
 
 #include <cstddef>
+#include <cstdlib>
+#include <exception>
+#include <functional>
+#include <memory>
 #include <span>
+
+#include "api/ClubController.hpp"
+#include "api/HealthController.hpp"
+#include "api/Problem.hpp"
+#include "repository/ClubRepository.hpp"
 
 int main(int argc, char* argv[]) {
     const std::span<char*> args(argv, static_cast<std::size_t>(argc));
@@ -9,8 +20,47 @@ int main(int argc, char* argv[]) {
 
     drogon::app().loadConfigFile(configPath);
 
+    // Secrets come from the environment, never from config.json (which is in Git)
+    const char* databaseUrl = std::getenv("MATCHDAY_DATABASE_URL");
+    if (databaseUrl == nullptr) {
+        LOG_FATAL << "MATCHDAY_DATABASE_URL is not set";
+        return EXIT_FAILURE;
+    }
+
+    // One connection pool for the whole application
+    constexpr std::size_t kConnections = 4;
+    const auto db = drogon::orm::DbClient::newPgClient(databaseUrl, kConnections);
+    // Without a limit, queries wait forever while the database is down.
+    // With it, they fail after 5 s (TimeoutError), so callers get a fast, clear answer.
+    constexpr double kQueryTimeoutSeconds = 5.0;
+    db->setTimeout(kQueryTimeoutSeconds);
+
+    // Wiring (dependency injection): build the objects and connect them, bottom-up
+    const auto clubs = std::make_shared<matchday::repository::ClubRepository>(db);
+    drogon::app().registerController(std::make_shared<matchday::api::HealthController>(db));
+    drogon::app().registerController(std::make_shared<matchday::api::ClubController>(clubs));
+
+    // Last line of defence: any exception that escapes a handler becomes a Problem response
+    // (RFC 9457) instead of Drogon's default HTML error page. Internal details are only logged.
+    drogon::app().setExceptionHandler(
+        [](const std::exception& e, const drogon::HttpRequestPtr& req,
+           std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+            LOG_ERROR << "Unhandled exception in " << req->path() << ": " << e.what();
+            if (dynamic_cast<const drogon::orm::DrogonDbException*>(&e) != nullptr) {
+                callback(matchday::api::makeProblem({.status = drogon::k503ServiceUnavailable,
+                                                     .type = "database-unavailable",
+                                                     .title = "Database unavailable",
+                                                     .detail = "Please try again in a moment."}));
+                return;
+            }
+            callback(matchday::api::makeProblem({.status = drogon::k500InternalServerError,
+                                                 .type = "internal-error",
+                                                 .title = "Internal server error",
+                                                 .detail = "An unexpected error occurred."}));
+        });
+
     LOG_INFO << "Matchday backend " << MATCHDAY_VERSION << " starting";
     drogon::app().run();
 
-    return 0;
+    return EXIT_SUCCESS;
 }
