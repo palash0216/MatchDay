@@ -31,7 +31,9 @@ target_link_libraries(matchday_db PRIVATE PostgreSQL::PostgreSQL)
 # --- Executable: the HTTP server
 add_executable(matchday
     src/main.cpp
-    src/api/HealthController.cpp)
+    src/api/HealthController.cpp
+    src/api/ClubController.cpp
+    src/repository/ClubRepository.cpp)
 matchday_configure_target(matchday)
 target_compile_definitions(matchday PRIVATE
     MATCHDAY_VERSION="${PROJECT_VERSION}")
