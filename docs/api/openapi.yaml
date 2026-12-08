@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Matchday API
-  version: 0.1.0
+  version: 0.2.0
   description: |
     REST API for managing amateur football leagues: seasons, fixtures,
     squads, availability, match reports, standings and season simulations.
@@ -20,6 +20,8 @@ servers:
     description: Local development
 
 tags:
+  - name: Health
+  - name: Clubs
   - name: Auth
   - name: Seasons
   - name: Matches
@@ -30,6 +32,117 @@ tags:
   - name: Users
 
 paths:
+  # ---------------------------------------------------------------- Health
+  /health:
+    get:
+      tags: [Health]
+      summary: Liveness check (process is running)
+      description: Never touches the database. Used later as the Kubernetes liveness probe.
+      operationId: getLiveness
+      responses:
+        '200':
+          description: Process is alive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Liveness'
+
+  /health/ready:
+    get:
+      tags: [Health]
+      summary: Readiness check (database reachable)
+      description: |
+        Runs `SELECT 1` against the database (5 s timeout).
+        Used later as the Kubernetes readiness probe.
+      operationId: getReadiness
+      responses:
+        '200':
+          description: Ready to serve requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Readiness'
+        '503':
+          description: Database not reachable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Readiness'
+
+  # ---------------------------------------------------------------- Clubs
+  /clubs:
+    get:
+      tags: [Clubs]
+      summary: List all clubs, sorted by name
+      operationId: listClubs
+      responses:
+        '200':
+          description: All clubs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Club'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [Clubs]
+      summary: Create a club
+      description: Authentication and the ADMIN role will be required from Phase 7.
+      operationId: createClub
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClubCreate'
+      responses:
+        '201':
+          description: Club created
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Club'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: A club with this name already exists
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /clubs/{clubId}:
+    get:
+      tags: [Clubs]
+      summary: Get one club
+      operationId: getClub
+      parameters:
+        - $ref: '#/components/parameters/ClubId'
+      responses:
+        '200':
+          description: The club
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Club'
+        '400':
+          description: The id is not a positive integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
   # ---------------------------------------------------------------- Auth
   /auth/login:
     post:
@@ -575,6 +688,11 @@ components:
         format: uri-reference
 
   parameters:
+    ClubId:
+      name: clubId
+      in: path
+      required: true
+      schema: { type: integer, format: int64, minimum: 1 }
     LeagueId:
       name: leagueId
       in: path
@@ -651,6 +769,12 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    ServiceUnavailable:
+      description: The database is not reachable; try again later
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     Unprocessable:
       description: Request is well-formed but violates a business rule
       content:
@@ -701,6 +825,38 @@ components:
         id:        { type: integer, format: int64 }
         firstName: { type: string }
         lastName:  { type: string }
+
+    # ------------------------------------------------ Health
+    Liveness:
+      type: object
+      required: [status, version]
+      properties:
+        status:  { type: string, const: ok }
+        version: { type: string, example: 0.1.0 }
+
+    Readiness:
+      type: object
+      required: [status, database, version]
+      properties:
+        status:   { type: string, enum: [ok, unavailable] }
+        database: { type: string, enum: [up, down] }
+        version:  { type: string, example: 0.1.0 }
+
+    # ------------------------------------------------ Clubs
+    ClubCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, example: Weimarer SV }
+        city: { type: [string, 'null'], example: Weimar }
+
+    Club:
+      type: object
+      required: [id, name, city]
+      properties:
+        id:   { type: integer, format: int64, example: 1 }
+        name: { type: string, example: Weimarer SV }
+        city: { type: [string, 'null'], example: Weimar }
 
     # ------------------------------------------------ Auth
     LoginRequest:

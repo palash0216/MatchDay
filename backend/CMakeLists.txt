@@ -44,3 +44,7 @@ add_executable(matchday-migrate
     src/tools/migrate_main.cpp)
 matchday_configure_target(matchday-migrate)
 target_link_libraries(matchday-migrate PRIVATE matchday_db)
+
+# --- Tests (GoogleTest + CTest)
+enable_testing()
+add_subdirectory(tests)

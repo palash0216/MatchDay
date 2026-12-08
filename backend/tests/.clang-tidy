@@ -1,0 +1,9 @@
+# Test code follows GoogleTest conventions, so two checks don't fit here:
+# - unchecked-optional-access: clang-tidy can't see that ASSERT_TRUE(x.has_value())
+#   already stops the test when the optional is empty.
+# - non-private-member-variables: GoogleTest fixtures share state with TEST_F
+#   through protected members by design.
+InheritParentConfig: true
+Checks: >
+  -bugprone-unchecked-optional-access,
+  -cppcoreguidelines-non-private-member-variables-in-classes
