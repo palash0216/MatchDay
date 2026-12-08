@@ -124,3 +124,24 @@ docker compose exec -T db psql -U matchday -d matchday \
   -v ON_ERROR_STOP=1 --single-transaction < backend/db/seed/dev_seed.sql
 ```
 The script is idempotent: running it again changes nothing.
+
+## 9. Running the tests
+
+Unit tests use GoogleTest and are run with CTest. They need no database and no server.
+
+```bash
+cd ~/projects/MatchDay/backend
+cmake --build --preset debug
+ctest --preset debug                      # all tests, details only for failures
+./build/debug/tests/matchday_tests        # same tests, GoogleTest's coloured output
+```
+
+Useful options:
+```bash
+ctest --preset debug -R ParseMigration    # only tests whose name matches
+./build/debug/tests/matchday_tests --gtest_filter='DiscoverMigrations*'
+```
+
+Tests live in `backend/tests/`, mirroring `backend/src/`
+(e.g. `src/db/Migrator.cpp` → `tests/db/MigratorTest.cpp`).
+`backend/tests/.clang-tidy` relaxes two checks that don't fit GoogleTest code.
