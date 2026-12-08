@@ -113,3 +113,14 @@ curl -i http://localhost:8080/api/v1/health/ready   # readiness: database reacha
 | `GET /api/v1/health` | Liveness: never touches the database |
 | `GET /api/v1/health/ready` | Readiness: runs `SELECT 1`; 503 if the database is down |
 | `GET/POST /api/v1/clubs`, `GET /api/v1/clubs/{id}` | Club repository (first DB-backed endpoints) |
+
+## 8. Development seed data
+
+A small fictional Kreisliga (8 clubs, 1 season, 4 users, 8 players) for local testing.
+Never run this against production.
+
+```bash
+docker compose exec -T db psql -U matchday -d matchday \
+  -v ON_ERROR_STOP=1 --single-transaction < backend/db/seed/dev_seed.sql
+```
+The script is idempotent: running it again changes nothing.
