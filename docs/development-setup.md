@@ -87,3 +87,29 @@ docker compose exec db psql -U matchday -d matchday -c "SELECT * FROM schema_mig
   `docker compose down -v && docker compose up -d`, then run the migrations again.
   To keep the data instead: `ALTER USER matchday WITH PASSWORD '...';`
 - Use only letters and digits in the local password, because special characters break the URL.
+
+## 7. Run the backend server
+
+The server needs `MATCHDAY_DATABASE_URL` (from `.env`) and refuses to start without it.
+
+```bash
+cd ~/projects/MatchDay
+docker compose up -d                      # database
+set -a; source .env; set +a               # load MATCHDAY_DATABASE_URL into this terminal
+cd backend
+cmake --build --preset debug
+./build/debug/matchday-migrate db/migrations
+./build/debug/matchday                    # stop with Ctrl + C
+```
+
+Quick check (second terminal):
+```bash
+curl -i http://localhost:8080/api/v1/health         # liveness: process is running
+curl -i http://localhost:8080/api/v1/health/ready   # readiness: database reachable
+```
+
+| Endpoint | Meaning |
+|---|---|
+| `GET /api/v1/health` | Liveness: never touches the database |
+| `GET /api/v1/health/ready` | Readiness: runs `SELECT 1`; 503 if the database is down |
+| `GET/POST /api/v1/clubs`, `GET /api/v1/clubs/{id}` | Club repository (first DB-backed endpoints) |
