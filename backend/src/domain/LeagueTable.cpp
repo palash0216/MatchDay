@@ -1,5 +1,7 @@
 #include "domain/LeagueTable.hpp"
 
+#include <algorithm>  // NEW: std::ranges::sort
+#include <cstddef>    // NEW: std::size_t
 #include <stdexcept>
 #include <unordered_map>
 #include <vector>
@@ -28,6 +30,20 @@ void addResult(StandingRow& home, StandingRow& away, const MatchResult& result) 
         ++home.drawn;
         ++away.drawn;
     }
+}
+
+// NEW (Stage 2): true if a should come BEFORE b in the table (rules 1, 2, 3, 5)
+bool comesBefore(const StandingRow& a, const StandingRow& b) {
+    if (a.points() != b.points()) {  // rule 1: more points first
+        return a.points() > b.points();
+    }
+    if (a.goalDifference() != b.goalDifference()) {  // rule 2: better goal difference first
+        return a.goalDifference() > b.goalDifference();
+    }
+    if (a.goalsFor != b.goalsFor) {  // rule 3: more goals scored first
+        return a.goalsFor > b.goalsFor;
+    }
+    return a.teamId < b.teamId;  // rule 5: smaller team id first
 }
 
 }  // namespace
@@ -62,8 +78,15 @@ std::vector<StandingRow> computeStandings(const std::vector<std::int64_t>& teamI
         table.push_back(row);
     }
 
-    // ---- Stage 2 (next): sort the table (rules 1-3, then team id) and set positions
+    // ---- NEW (Stage 2): sort by rules 1, 2, 3, 5
+    std::ranges::sort(table, comesBefore);
+
     // ---- Stage 3 (later): resolve groups of tied teams with head-to-head
+
+    // ---- NEW (Stage 2): positions 1, 2, 3, ...
+    for (std::size_t i = 0; i < table.size(); ++i) {
+        table[i].position = static_cast<int>(i + 1);
+    }
 
     return table;
 }
