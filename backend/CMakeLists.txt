@@ -28,6 +28,12 @@ add_library(matchday_db STATIC
 matchday_configure_target(matchday_db)
 target_link_libraries(matchday_db PRIVATE PostgreSQL::PostgreSQL)
 
+# --- Library: pure domain logic (no HTTP, no SQL, no Drogon) — easy to unit-test
+add_library(matchday_domain STATIC
+    src/domain/LeagueTable.cpp
+    src/domain/FixtureGenerator.cpp)
+matchday_configure_target(matchday_domain)
+
 # --- Executable: the HTTP server
 add_executable(matchday
     src/main.cpp
