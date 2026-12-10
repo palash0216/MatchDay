@@ -1,0 +1,165 @@
+#include "repository/SeasonRepository.hpp"
+
+#include <utility>
+
+namespace matchday::repository {
+
+namespace {
+
+std::optional<int> optionalInt(const drogon::orm::Field& field) {
+    if (field.isNull()) {
+        return std::nullopt;
+    }
+    return field.as<int>();
+}
+
+}  // namespace
+
+SeasonRepository::SeasonRepository(drogon::orm::DbClientPtr db) : db_(std::move(db)) {}
+
+drogon::Task<bool> SeasonRepository::exists(std::int64_t seasonId) const {
+    const auto result = co_await db_->execSqlCoro("SELECT 1 FROM season WHERE id = $1", seasonId);
+    co_return !result.empty();
+}
+
+drogon::Task<std::vector<TeamRef>> SeasonRepository::findTeams(std::int64_t seasonId) const {
+    const auto result = co_await db_->execSqlCoro(
+        "SELECT t.id, t.name FROM season_team st "
+        "JOIN team t ON t.id = st.team_id "
+        "WHERE st.season_id = $1 ORDER BY t.id",
+        seasonId);
+
+    std::vector<TeamRef> teams;
+    teams.reserve(result.size());
+    for (const auto& row : result) {
+        teams.push_back(
+            {.id = row["id"].as<std::int64_t>(), .name = row["name"].as<std::string>()});
+    }
+    co_return teams;
+}
+
+drogon::Task<std::vector<domain::MatchResult>> SeasonRepository::findFinishedResults(
+    std::int64_t seasonId) const {
+    const auto result = co_await db_->execSqlCoro(
+        "SELECT home_team_id, away_team_id, home_goals, away_goals FROM match "
+        "WHERE season_id = $1 AND status = 'FINISHED' "
+        "ORDER BY kickoff_at, id",
+        seasonId);
+
+    std::vector<domain::MatchResult> results;
+    results.reserve(result.size());
+    for (const auto& row : result) {
+        results.push_back({.homeTeamId = row["home_team_id"].as<std::int64_t>(),
+                           .awayTeamId = row["away_team_id"].as<std::int64_t>(),
+                           .homeGoals = row["home_goals"].as<int>(),
+                           .awayGoals = row["away_goals"].as<int>()});
+    }
+    co_return results;
+}
+
+drogon::Task<MatchPage> SeasonRepository::findMatches(std::int64_t seasonId,
+                                                      std::optional<int> matchday, int limit,
+                                                      int offset) const {
+    // count(*) OVER () = total number of matching rows, computed in the same query
+    const auto result = co_await db_->execSqlCoro(
+        "SELECT m.id, m.matchday, m.status, m.home_goals, m.away_goals, "
+        "       to_char(m.kickoff_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') "
+        "           AS kickoff_at, "
+        "       h.id AS home_id, h.name AS home_name, a.id AS away_id, a.name AS away_name, "
+        "       count(*) OVER () AS total "
+        "FROM match m "
+        "JOIN team h ON h.id = m.home_team_id "
+        "JOIN team a ON a.id = m.away_team_id "
+        "WHERE m.season_id = $1 AND ($2::int IS NULL OR m.matchday = $2::int) "
+        "ORDER BY m.matchday, m.kickoff_at, m.id "
+        "LIMIT $3::int OFFSET $4::int",
+        seasonId, matchday, limit, offset);
+
+    MatchPage page;
+    page.items.reserve(result.size());
+    for (const auto& row : result) {
+        page.total = row["total"].as<std::int64_t>();
+        page.items.push_back({
+            .id = row["id"].as<std::int64_t>(),
+            .matchday = row["matchday"].as<int>(),
+            .homeTeam = {.id = row["home_id"].as<std::int64_t>(),
+                         .name = row["home_name"].as<std::string>()},
+            .awayTeam = {.id = row["away_id"].as<std::int64_t>(),
+                         .name = row["away_name"].as<std::string>()},
+            .kickoffAt = row["kickoff_at"].as<std::string>(),
+            .status = row["status"].as<std::string>(),
+            .homeGoals = optionalInt(row["home_goals"]),
+            .awayGoals = optionalInt(row["away_goals"]),
+        });
+    }
+    co_return page;
+}
+
+drogon::Task<std::vector<TopScorer>> SeasonRepository::findTopScorers(std::int64_t seasonId,
+                                                                      int limit) const {
+    // Aggregation is the database's strength: GROUP BY + a window function for the rank.
+    // RANK(): players with the same number of goals share a rank (1, 2, 2, 4, ...).
+    const auto result = co_await db_->execSqlCoro(
+        "SELECT RANK() OVER (ORDER BY count(*) DESC) AS rank, "
+        "       p.id AS player_id, p.first_name, p.last_name, "
+        "       t.id AS team_id, t.name AS team_name, count(*) AS goals "
+        "FROM match_event e "
+        "JOIN match m  ON m.id = e.match_id "
+        "JOIN player p ON p.id = e.player_id "
+        "JOIN team t   ON t.id = e.team_id "
+        "WHERE m.season_id = $1 AND e.type = 'GOAL' "
+        "GROUP BY p.id, p.first_name, p.last_name, t.id, t.name "
+        "ORDER BY goals DESC, p.last_name, p.first_name "
+        "LIMIT $2::int",
+        seasonId, limit);
+
+    std::vector<TopScorer> scorers;
+    scorers.reserve(result.size());
+    for (const auto& row : result) {
+        scorers.push_back({.rank = row["rank"].as<int>(),
+                           .playerId = row["player_id"].as<std::int64_t>(),
+                           .firstName = row["first_name"].as<std::string>(),
+                           .lastName = row["last_name"].as<std::string>(),
+                           .team = {.id = row["team_id"].as<std::int64_t>(),
+                                    .name = row["team_name"].as<std::string>()},
+                           .goals = row["goals"].as<int>()});
+    }
+    co_return scorers;
+}
+
+drogon::Task<FixtureInsertOutcome> SeasonRepository::insertFixturesIfNone(
+    std::int64_t seasonId, std::vector<domain::Fixture> fixtures, std::string firstKickoff,
+    int daysBetweenMatchdays) const {
+    // Everything below runs in ONE transaction: committed when `transaction` goes out of
+    // scope, rolled back automatically if any statement fails.
+    const auto transaction = co_await db_->newTransactionCoro();
+
+    // FOR UPDATE locks the season row: a second request for the same season waits here
+    // until we are done, so two clicks on "generate" can never create fixtures twice.
+    const auto season = co_await transaction->execSqlCoro(
+        "SELECT id FROM season WHERE id = $1 FOR UPDATE", seasonId);
+    if (season.empty()) {
+        co_return FixtureInsertOutcome::SeasonNotFound;
+    }
+
+    const auto existing = co_await transaction->execSqlCoro(
+        "SELECT count(*) AS n FROM match WHERE season_id = $1", seasonId);
+    if (existing[0]["n"].as<std::int64_t>() > 0) {
+        co_return FixtureInsertOutcome::FixturesAlreadyExist;
+    }
+
+    for (const auto& fixture : fixtures) {
+        // Date arithmetic is done by PostgreSQL, on the LOCAL wall clock of the league:
+        // 15:00 in August stays 15:00 in November, even though summer time ended in between.
+        co_await transaction->execSqlCoro(
+            "INSERT INTO match (season_id, matchday, home_team_id, away_team_id, kickoff_at) "
+            "VALUES ($1, $2, $3, $4, "
+            "  (($5::timestamptz AT TIME ZONE 'Europe/Berlin') "
+            "     + make_interval(days => $6::int)) AT TIME ZONE 'Europe/Berlin')",
+            seasonId, fixture.matchday, fixture.homeTeamId, fixture.awayTeamId, firstKickoff,
+            (fixture.matchday - 1) * daysBetweenMatchdays);
+    }
+    co_return FixtureInsertOutcome::Created;
+}
+
+}  // namespace matchday::repository

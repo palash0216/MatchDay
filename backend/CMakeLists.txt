@@ -40,11 +40,14 @@ add_executable(matchday
     src/main.cpp
     src/api/HealthController.cpp
     src/api/ClubController.cpp
-    src/repository/ClubRepository.cpp)
+    src/api/SeasonController.cpp
+    src/repository/ClubRepository.cpp
+    src/repository/SeasonRepository.cpp
+    src/service/SeasonService.cpp)
 matchday_configure_target(matchday)
 target_compile_definitions(matchday PRIVATE
     MATCHDAY_VERSION="${PROJECT_VERSION}")
-target_link_libraries(matchday PRIVATE Drogon::Drogon)
+target_link_libraries(matchday PRIVATE matchday_domain Drogon::Drogon)
 
 # --- Executable: the migration runner
 add_executable(matchday-migrate
