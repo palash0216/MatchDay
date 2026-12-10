@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Matchday API
-  version: 0.2.0
+  version: 0.3.0
   description: |
     REST API for managing amateur football leagues: seasons, fixtures,
     squads, availability, match reports, standings and season simulations.
@@ -230,11 +230,12 @@ paths:
       tags: [Seasons]
       summary: Generate all fixtures for a season (A1)
       description: |
-        Generates a double round-robin schedule (every team plays every other
-        team home and away). Fails with 409 if fixtures already exist.
+        Generates a double round-robin schedule (circle method; every team plays every
+        other team home and away; second half mirrors the first). Matchday k kicks off at
+        firstKickoff + (k - 1) * daysBetweenMatchdays on the Europe/Berlin wall clock.
+        Runs in one transaction with the season row locked, so concurrent requests cannot
+        create fixtures twice. Authentication (ADMIN) will be required from Phase 7.
       operationId: generateFixtures
-      security: [{ bearerAuth: [] }]
-      x-required-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/SeasonId'
       requestBody:
@@ -246,18 +247,32 @@ paths:
       responses:
         '201':
           description: Fixtures generated
+          headers:
+            Location:
+              description: URL of the season's match list
+              schema: { type: string }
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MatchPage'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
+                $ref: '#/components/schemas/FixtureGenerationResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          $ref: '#/components/responses/Conflict'
+          description: Fixtures for this season already exist
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: The season has fewer than two registered teams
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /seasons/{seasonId}/matches:
     get:
@@ -904,7 +919,15 @@ components:
           type: string
           format: date-time
           description: Kickoff of matchday 1
-        daysBetweenMatchdays: { type: integer, minimum: 1, default: 7 }
+        daysBetweenMatchdays: { type: integer, minimum: 1, maximum: 60, default: 7 }
+
+    FixtureGenerationResult:
+      type: object
+      required: [seasonId, matchesCreated, matchdays]
+      properties:
+        seasonId:       { type: integer, format: int64, example: 1 }
+        matchesCreated: { type: integer, example: 56 }
+        matchdays:      { type: integer, example: 14 }
 
     # ------------------------------------------------ Matches
     Match:

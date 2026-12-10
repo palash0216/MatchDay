@@ -12,7 +12,11 @@
 #include "api/ClubController.hpp"
 #include "api/HealthController.hpp"
 #include "api/Problem.hpp"
+#include "api/SeasonController.hpp"
 #include "repository/ClubRepository.hpp"
+#include "repository/SeasonRepository.hpp"
+#include "service/SeasonService.hpp"
+#include "service/ServiceErrors.hpp"
 
 int main(int argc, char* argv[]) {
     const std::span<char*> args(argv, static_cast<std::size_t>(argc));
@@ -37,14 +41,43 @@ int main(int argc, char* argv[]) {
 
     // Wiring (dependency injection): build the objects and connect them, bottom-up
     const auto clubs = std::make_shared<matchday::repository::ClubRepository>(db);
+    const auto seasonRepository = std::make_shared<matchday::repository::SeasonRepository>(db);
+    const auto seasons = std::make_shared<matchday::service::SeasonService>(seasonRepository);
+
     drogon::app().registerController(std::make_shared<matchday::api::HealthController>(db));
     drogon::app().registerController(std::make_shared<matchday::api::ClubController>(clubs));
+    drogon::app().registerController(std::make_shared<matchday::api::SeasonController>(seasons));
 
     // Last line of defence: any exception that escapes a handler becomes a Problem response
     // (RFC 9457) instead of Drogon's default HTML error page. Internal details are only logged.
     drogon::app().setExceptionHandler(
         [](const std::exception& e, const drogon::HttpRequestPtr& req,
            std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+            using namespace matchday::service;
+            // Errors the services report on purpose: their messages are safe to show
+            if (dynamic_cast<const NotFoundError*>(&e) != nullptr) {
+                callback(matchday::api::makeProblem({.status = drogon::k404NotFound,
+                                                     .type = "not-found",
+                                                     .title = "Not found",
+                                                     .detail = e.what()}));
+                return;
+            }
+            if (dynamic_cast<const ConflictError*>(&e) != nullptr) {
+                callback(matchday::api::makeProblem({.status = drogon::k409Conflict,
+                                                     .type = "conflict",
+                                                     .title = "Conflict",
+                                                     .detail = e.what()}));
+                return;
+            }
+            if (dynamic_cast<const UnprocessableError*>(&e) != nullptr) {
+                callback(matchday::api::makeProblem({.status = drogon::k422UnprocessableEntity,
+                                                     .type = "unprocessable",
+                                                     .title = "Request cannot be processed",
+                                                     .detail = e.what()}));
+                return;
+            }
+
+            // Everything else is unexpected: log the details, show a generic message
             LOG_ERROR << "Unhandled exception in " << req->path() << ": " << e.what();
             if (dynamic_cast<const drogon::orm::DrogonDbException*>(&e) != nullptr) {
                 callback(matchday::api::makeProblem({.status = drogon::k503ServiceUnavailable,

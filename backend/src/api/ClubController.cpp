@@ -1,13 +1,11 @@
 #include "api/ClubController.hpp"
 
-#include <charconv>
-#include <cstdint>
-#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 
 #include "api/Problem.hpp"
+#include "api/RequestParsing.hpp"
 
 namespace matchday::api {
 
@@ -19,17 +17,6 @@ Json::Value toJson(const domain::Club& club) {
     json["name"] = club.name;
     json["city"] = club.city ? Json::Value(*club.city) : Json::Value(Json::nullValue);
     return json;
-}
-
-// "42" -> 42, anything else (e.g. "abc", "4x2", "") -> std::nullopt
-std::optional<std::int64_t> parseId(const std::string& text) {
-    std::int64_t value = 0;
-    const auto* end = std::to_address(text.cend());
-    const auto [ptr, ec] = std::from_chars(text.data(), end, value);
-    if (ec != std::errc{} || ptr != end || value <= 0) {
-        return std::nullopt;
-    }
-    return value;
 }
 
 }  // namespace
@@ -49,7 +36,7 @@ drogon::Task<drogon::HttpResponsePtr> ClubController::list(drogon::HttpRequestPt
 
 drogon::Task<drogon::HttpResponsePtr> ClubController::get(drogon::HttpRequestPtr /*req*/,
                                                           std::string id) const {
-    const auto clubId = parseId(id);
+    const auto clubId = parsePositiveId(id);
     if (!clubId) {
         co_return makeProblem({.status = drogon::k400BadRequest,
                                .type = "invalid-id",
