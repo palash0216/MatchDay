@@ -1,10 +1,12 @@
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
 
 #include "domain/LeagueTable.hpp"
+#include "domain/Random.hpp"
 
 using matchday::domain::computeStandings;
 using matchday::domain::MatchResult;
@@ -210,4 +212,62 @@ TEST(LeagueTable, ThrowsOnNegativeGoals) {
     EXPECT_THROW((void)computeStandings(
                      {1, 2}, {{.homeTeamId = 1, .awayTeamId = 2, .homeGoals = -1, .awayGoals = 0}}),
                  std::invalid_argument);
+}
+
+// ---------------------------------------------------------------- LeagueTableCalculator
+
+using matchday::domain::IndexedResult;
+using matchday::domain::LeagueTableCalculator;
+using matchday::domain::Random;
+
+TEST(LeagueTableCalculator, ThrowsOnDuplicateTeamIds) {
+    EXPECT_THROW(LeagueTableCalculator({1, 2, 1}), std::invalid_argument);
+}
+
+TEST(LeagueTableCalculator, ToIndexedValidatesLikeComputeStandings) {
+    const LeagueTableCalculator calculator({1, 2});
+    EXPECT_THROW((void)calculator.toIndexed({1, 99, 1, 0}), std::invalid_argument);
+    EXPECT_THROW((void)calculator.toIndexed({1, 1, 1, 0}), std::invalid_argument);
+    EXPECT_THROW((void)calculator.toIndexed({1, 2, -1, 0}), std::invalid_argument);
+}
+
+TEST(LeagueTableCalculator, ToIndexedUsesPositionsInTheTeamList) {
+    const LeagueTableCalculator calculator({30, 10, 20});
+    const auto indexed = calculator.toIndexed({20, 30, 2, 1});
+    EXPECT_EQ(indexed.home, 2U);
+    EXPECT_EQ(indexed.away, 0U);
+    EXPECT_EQ(indexed.homeGoals, 2);
+    EXPECT_EQ(indexed.awayGoals, 1);
+}
+
+// Reusing ONE calculator for many different seasons must give exactly what a fresh
+// computeStandings gives each time (catches stale buffers, e.g. tie-group slots).
+TEST(LeagueTableCalculator, ReusedCalculatorMatchesFreshComputeStandings) {
+    const std::vector<std::int64_t> teamIds = {7, 3, 9, 1, 5, 2};
+    LeagueTableCalculator calculator(teamIds);
+    Random random(2026);
+
+    for (int season = 0; season < 500; ++season) {
+        std::vector<MatchResult> results;
+        for (const auto home : teamIds) {
+            for (const auto away : teamIds) {
+                if (home != away) {
+                    // Low scores -> many ties, so head-to-head paths are exercised
+                    results.push_back({home, away, random.poisson(0.6), random.poisson(0.6)});
+                }
+            }
+        }
+        std::vector<IndexedResult> indexed;
+        for (const auto& result : results) {
+            indexed.push_back(calculator.toIndexed(result));
+        }
+
+        const auto expected = computeStandings(teamIds, results);
+        const auto& actual = calculator.compute(indexed);
+        ASSERT_EQ(order(actual), order(expected)) << "season " << season;
+        for (std::size_t i = 0; i < actual.size(); ++i) {
+            EXPECT_EQ(actual[i].points(), expected[i].points());
+            EXPECT_EQ(actual[i].position, expected[i].position);
+        }
+    }
 }

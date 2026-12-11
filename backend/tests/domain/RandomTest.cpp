@@ -136,3 +136,25 @@ TEST(DeriveSeed, ManyStreamsAreAllDifferent) {
     std::ranges::sort(seeds);
     EXPECT_EQ(std::ranges::adjacent_find(seeds), seeds.end());
 }
+
+// ---------------------------------------------------------------- PoissonSampler
+
+using matchday::domain::PoissonSampler;
+
+// The simulator switched from Random::poisson to PoissonSampler for speed;
+// it must not change a single number.
+TEST(PoissonSampler, GivesExactlyTheSameNumbersAsRandomPoisson) {
+    for (const double lambda : {0.0, 0.3, 1.4, 2.7, 6.0, 30.0}) {
+        Random viaPoisson(77);
+        Random viaSampler(77);
+        const PoissonSampler sampler(lambda);
+        for (int i = 0; i < 100'000; ++i) {
+            ASSERT_EQ(viaPoisson.poisson(lambda), sampler.sample(viaSampler))
+                << "lambda " << lambda << ", draw " << i;
+        }
+    }
+}
+
+TEST(PoissonSampler, ThrowsOnNegativeLambda) {
+    EXPECT_THROW(PoissonSampler(-0.5), std::invalid_argument);
+}

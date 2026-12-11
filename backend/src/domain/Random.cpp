@@ -1,6 +1,7 @@
 #include "domain/Random.hpp"
 
 #include <cmath>
+#include <cstddef>
 #include <stdexcept>
 
 namespace matchday::domain {
@@ -32,6 +33,35 @@ int Random::poisson(double lambda) {
         cumulative += probability;
     }
     return k;
+}
+
+PoissonSampler::PoissonSampler(double lambda) {
+    if (lambda < 0.0) {
+        throw std::invalid_argument("lambda must not be negative");
+    }
+    // Same arithmetic, in the same order, as Random::poisson -> identical results
+    double probability = std::exp(-lambda);
+    double cumulative = probability;
+    cumulative_.push_back(cumulative);
+    constexpr int kSafetyLimit = 1000;
+    for (int k = 1; k <= kSafetyLimit && cumulative < 1.0; ++k) {
+        probability *= lambda / k;
+        const double next = cumulative + probability;
+        if (next == cumulative) {  // no longer changes in double precision
+            break;
+        }
+        cumulative = next;
+        cumulative_.push_back(cumulative);
+    }
+}
+
+int PoissonSampler::sample(Random& random) const {
+    const double u = random.uniform();
+    std::size_t k = 0;
+    while (k < cumulative_.size() && u >= cumulative_[k]) {
+        ++k;
+    }
+    return static_cast<int>(k);
 }
 
 std::uint64_t deriveSeed(std::uint64_t baseSeed, std::uint64_t stream) {

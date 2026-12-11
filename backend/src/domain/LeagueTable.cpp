@@ -1,32 +1,27 @@
 #include "domain/LeagueTable.hpp"
 
-#include <algorithm>  // std::ranges::sort, std::find_if
-#include <cstddef>    // std::size_t
+#include <algorithm>
+#include <cstddef>
 #include <stdexcept>
-#include <unordered_map>
-#include <unordered_set>  // NEW (Stage 3)
-#include <vector>
+#include <utility>
 
 namespace matchday::domain {
 
-namespace {  // helpers only visible inside this file
+namespace {
 
-using TableIterator = std::vector<StandingRow>::iterator;
-
-// Part A: apply ONE result to the two teams' rows
-void addResult(StandingRow& home, StandingRow& away, const MatchResult& result) {
+void addResult(StandingRow& home, StandingRow& away, int homeGoals, int awayGoals) {
     ++home.played;
-    home.goalsFor += result.homeGoals;
-    home.goalsAgainst += result.awayGoals;
+    home.goalsFor += homeGoals;
+    home.goalsAgainst += awayGoals;
 
     ++away.played;
-    away.goalsFor += result.awayGoals;
-    away.goalsAgainst += result.homeGoals;
+    away.goalsFor += awayGoals;
+    away.goalsAgainst += homeGoals;
 
-    if (result.homeGoals > result.awayGoals) {
+    if (homeGoals > awayGoals) {
         ++home.won;
         ++away.lost;
-    } else if (result.homeGoals < result.awayGoals) {
+    } else if (homeGoals < awayGoals) {
         ++away.won;
         ++home.lost;
     } else {
@@ -35,108 +30,144 @@ void addResult(StandingRow& home, StandingRow& away, const MatchResult& result) 
     }
 }
 
-// CHANGED (Stage 3): rules 1-3 only. true if a is clearly better than b.
-// Used for the whole table AND for the head-to-head mini table.
+// Rules 1-3 only. true if a is clearly better than b.
 bool betterOnRules1To3(const StandingRow& a, const StandingRow& b) {
-    if (a.points() != b.points()) {  // rule 1: more points first
+    if (a.points() != b.points()) {
         return a.points() > b.points();
     }
-    if (a.goalDifference() != b.goalDifference()) {  // rule 2: better goal difference first
+    if (a.goalDifference() != b.goalDifference()) {
         return a.goalDifference() > b.goalDifference();
     }
-    return a.goalsFor > b.goalsFor;  // rule 3: more goals scored first
+    return a.goalsFor > b.goalsFor;
 }
 
-// NEW (Stage 3): neither is better on rules 1-3 -> they are tied
 bool tiedOnRules1To3(const StandingRow& a, const StandingRow& b) {
     return !betterOnRules1To3(a, b) && !betterOnRules1To3(b, a);
 }
 
-// Stage 2: true if a should come BEFORE b (rules 1, 2, 3, then 5)
+// Rules 1, 2, 3, then 5 (team id)
 bool comesBefore(const StandingRow& a, const StandingRow& b) {
     if (!tiedOnRules1To3(a, b)) {
         return betterOnRules1To3(a, b);
     }
-    return a.teamId < b.teamId;  // rule 5: smaller team id first
-}
-
-// NEW (Stage 3): rule 4. Re-sort ONE group of tied teams [first, last)
-// by a mini table built only from the matches between these teams.
-void resolveTie(TableIterator first, TableIterator last, const std::vector<MatchResult>& results) {
-    // 1. Which teams are in this group? Each gets an empty mini-table row.
-    std::unordered_set<std::int64_t> group;
-    std::unordered_map<std::int64_t, StandingRow> mini;
-    for (auto it = first; it != last; ++it) {
-        group.insert(it->teamId);
-        mini[it->teamId].teamId = it->teamId;
-    }
-
-    // 2. Count only matches where BOTH teams are in the group (same helper as Part A!)
-    for (const auto& result : results) {
-        if (group.contains(result.homeTeamId) && group.contains(result.awayTeamId)) {
-            addResult(mini.at(result.homeTeamId), mini.at(result.awayTeamId), result);
-        }
-    }
-
-    // 3. Sort just this part of the table by the mini table, then by team id (rule 5)
-    std::sort(first, last, [&mini](const StandingRow& a, const StandingRow& b) {
-        return comesBefore(mini.at(a.teamId), mini.at(b.teamId));
-    });
+    return a.teamId < b.teamId;
 }
 
 }  // namespace
 
-std::vector<StandingRow> computeStandings(const std::vector<std::int64_t>& teamIds,
-                                          const std::vector<MatchResult>& results) {
-    // ---- Part B, step 1: one empty row ("notebook page") per team
-    std::unordered_map<std::int64_t, StandingRow> rows;
-    for (const auto teamId : teamIds) {
-        rows[teamId].teamId = teamId;
-    }
+// ---------------------------------------------------------------- LeagueTableCalculator
 
-    // ---- Part B, step 2: validate each result, then count it
+LeagueTableCalculator::LeagueTableCalculator(std::vector<std::int64_t> teamIds)
+    : teamIds_(std::move(teamIds)), rows_(teamIds_.size()), groupSlot_(teamIds_.size(), -1) {
+    indexOf_.reserve(teamIds_.size());
+    for (std::size_t i = 0; i < teamIds_.size(); ++i) {
+        if (!indexOf_.emplace(teamIds_[i], static_cast<std::uint32_t>(i)).second) {
+            throw std::invalid_argument("Duplicate team ids");
+        }
+    }
+    table_.reserve(teamIds_.size());
+    miniRows_.reserve(teamIds_.size());
+}
+
+IndexedResult LeagueTableCalculator::toIndexed(const MatchResult& result) const {
+    if (result.homeTeamId == result.awayTeamId) {
+        throw std::invalid_argument("A team cannot play against itself");
+    }
+    if (result.homeGoals < 0 || result.awayGoals < 0) {
+        throw std::invalid_argument("Goals cannot be negative");
+    }
+    const auto home = indexOf_.find(result.homeTeamId);
+    const auto away = indexOf_.find(result.awayTeamId);
+    if (home == indexOf_.end() || away == indexOf_.end()) {
+        throw std::invalid_argument("Result contains a team that is not in this season");
+    }
+    return {.home = home->second,
+            .away = away->second,
+            .homeGoals = result.homeGoals,
+            .awayGoals = result.awayGoals};
+}
+
+const std::vector<StandingRow>& LeagueTableCalculator::compute(
+    std::span<const IndexedResult> results) {
+    // 1. Count (vector access by index: no hashing, no allocation)
+    for (std::size_t i = 0; i < rows_.size(); ++i) {
+        rows_[i] = StandingRow{.teamId = teamIds_[i]};
+    }
     for (const auto& result : results) {
-        if (result.homeTeamId == result.awayTeamId) {
-            throw std::invalid_argument("A team cannot play against itself");
-        }
-        if (result.homeGoals < 0 || result.awayGoals < 0) {
-            throw std::invalid_argument("Goals cannot be negative");
-        }
-        if (!rows.contains(result.homeTeamId) || !rows.contains(result.awayTeamId)) {
-            throw std::invalid_argument("Result contains a team that is not in this season");
-        }
-
-        addResult(rows.at(result.homeTeamId), rows.at(result.awayTeamId), result);
+        addResult(rows_[result.home], rows_[result.away], result.homeGoals, result.awayGoals);
     }
 
-    // ---- Part C: copy the rows from the map into the vector we return
-    std::vector<StandingRow> table;
-    table.reserve(rows.size());
-    for (const auto& [teamId, row] : rows) {
-        table.push_back(row);
-    }
+    // 2. Sort by rules 1, 2, 3, 5 (assign reuses table_'s memory)
+    table_.assign(rows_.begin(), rows_.end());
+    std::ranges::sort(table_, comesBefore);
 
-    // ---- Stage 2: sort by rules 1, 2, 3, 5
-    std::ranges::sort(table, comesBefore);
-
-    // ---- NEW (Stage 3): tied teams now sit next to each other. Find each group
-    // of neighbours that are equal on rules 1-3 and resolve it with head-to-head.
-    for (auto first = table.begin(); first != table.end();) {
-        const auto last = std::find_if(first + 1, table.end(), [&first](const StandingRow& row) {
-            return !tiedOnRules1To3(*first, row);
-        });
-        if (last - first > 1) {  // a real tie: two or more teams
+    // 3. Head-to-head for each group of neighbours tied on rules 1-3
+    for (std::size_t first = 0; first < table_.size();) {
+        std::size_t last = first + 1;
+        while (last < table_.size() && tiedOnRules1To3(table_[first], table_[last])) {
+            ++last;
+        }
+        if (last - first > 1) {
             resolveTie(first, last, results);
         }
-        first = last;  // continue after this group
+        first = last;
     }
 
-    // ---- Stage 2: positions 1, 2, 3, ...
-    for (std::size_t i = 0; i < table.size(); ++i) {
-        table[i].position = static_cast<int>(i + 1);
+    // 4. Positions
+    for (std::size_t i = 0; i < table_.size(); ++i) {
+        table_[i].position = static_cast<int>(i + 1);
+    }
+    return table_;
+}
+
+void LeagueTableCalculator::resolveTie(std::size_t first, std::size_t last,
+                                       std::span<const IndexedResult> results) {
+    // Mini table rows for the group; groupSlot_ maps team index -> mini row
+    miniRows_.clear();
+    for (std::size_t i = first; i < last; ++i) {
+        const auto teamIndex = indexOf_.at(table_[i].teamId);
+        groupSlot_[teamIndex] = static_cast<int>(miniRows_.size());
+        miniRows_.push_back(StandingRow{.teamId = table_[i].teamId});
     }
 
-    return table;
+    // Only matches where BOTH teams are in the group
+    for (const auto& result : results) {
+        const int home = groupSlot_[result.home];
+        const int away = groupSlot_[result.away];
+        if (home >= 0 && away >= 0) {
+            addResult(miniRows_[static_cast<std::size_t>(home)],
+                      miniRows_[static_cast<std::size_t>(away)], result.homeGoals,
+                      result.awayGoals);
+        }
+    }
+
+    // Sort just this range by the mini table, then team id
+    const auto miniOf = [this](const StandingRow& row) -> const StandingRow& {
+        return miniRows_[static_cast<std::size_t>(groupSlot_[indexOf_.at(row.teamId)])];
+    };
+    const auto begin = table_.begin() + static_cast<std::ptrdiff_t>(first);
+    const auto end = table_.begin() + static_cast<std::ptrdiff_t>(last);
+    std::sort(begin, end, [&miniOf](const StandingRow& a, const StandingRow& b) {
+        return comesBefore(miniOf(a), miniOf(b));
+    });
+
+    // Reset the slots for the next group
+    for (auto it = begin; it != end; ++it) {
+        groupSlot_[indexOf_.at(it->teamId)] = -1;
+    }
+}
+
+// ---------------------------------------------------------------- computeStandings
+
+std::vector<StandingRow> computeStandings(const std::vector<std::int64_t>& teamIds,
+                                          const std::vector<MatchResult>& results) {
+    LeagueTableCalculator calculator(teamIds);
+    std::vector<IndexedResult> indexed;
+    indexed.reserve(results.size());
+    for (const auto& result : results) {
+        indexed.push_back(calculator.toIndexed(result));
+    }
+    return calculator.compute(indexed);
 }
 
 }  // namespace matchday::domain
