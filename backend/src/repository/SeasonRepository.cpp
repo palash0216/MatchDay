@@ -2,6 +2,8 @@
 
 #include <utility>
 
+#include "repository/TransactionCommit.hpp"
+
 namespace matchday::repository {
 
 namespace {
@@ -55,6 +57,33 @@ drogon::Task<std::vector<domain::MatchResult>> SeasonRepository::findFinishedRes
                            .awayGoals = row["away_goals"].as<int>()});
     }
     co_return results;
+}
+
+drogon::Task<std::vector<domain::RemainingFixture>> SeasonRepository::findScheduledFixtures(
+    std::int64_t seasonId) const {
+    const auto result = co_await db_->execSqlCoro(
+        "SELECT home_team_id, away_team_id FROM match "
+        "WHERE season_id = $1 AND status = 'SCHEDULED' "
+        "ORDER BY matchday, kickoff_at, id",
+        seasonId);
+
+    std::vector<domain::RemainingFixture> fixtures;
+    fixtures.reserve(result.size());
+    for (const auto& row : result) {
+        fixtures.push_back({.homeTeamId = row["home_team_id"].as<std::int64_t>(),
+                            .awayTeamId = row["away_team_id"].as<std::int64_t>()});
+    }
+    co_return fixtures;
+}
+
+drogon::Task<std::optional<int>> SeasonRepository::findRelegationSpots(
+    std::int64_t seasonId) const {
+    const auto result =
+        co_await db_->execSqlCoro("SELECT relegation_spots FROM season WHERE id = $1", seasonId);
+    if (result.empty()) {
+        co_return std::nullopt;
+    }
+    co_return result[0]["relegation_spots"].as<int>();
 }
 
 drogon::Task<MatchPage> SeasonRepository::findMatches(std::int64_t seasonId,
@@ -130,9 +159,9 @@ drogon::Task<std::vector<TopScorer>> SeasonRepository::findTopScorers(std::int64
 drogon::Task<FixtureInsertOutcome> SeasonRepository::insertFixturesIfNone(
     std::int64_t seasonId, std::vector<domain::Fixture> fixtures, std::string firstKickoff,
     int daysBetweenMatchdays) const {
-    // Everything below runs in ONE transaction: committed when `transaction` goes out of
-    // scope, rolled back automatically if any statement fails.
-    const auto transaction = co_await db_->newTransactionCoro();
+    // Everything below runs in ONE transaction: committed by commit() at the end,
+    // rolled back automatically if any statement fails.
+    auto transaction = co_await db_->newTransactionCoro();
 
     // FOR UPDATE locks the season row: a second request for the same season waits here
     // until we are done, so two clicks on "generate" can never create fixtures twice.
@@ -159,6 +188,9 @@ drogon::Task<FixtureInsertOutcome> SeasonRepository::insertFixturesIfNone(
             seasonId, fixture.matchday, fixture.homeTeamId, fixture.awayTeamId, firstKickoff,
             (fixture.matchday - 1) * daysBetweenMatchdays);
     }
+    // Only answer "created" once the fixtures are really committed, so a client that
+    // immediately calls GET /matches sees them
+    co_await commit(std::move(transaction));
     co_return FixtureInsertOutcome::Created;
 }
 
