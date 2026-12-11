@@ -7,7 +7,8 @@ add_executable(matchday_tests
     domain/FixtureGeneratorTest.cpp
     domain/EloRatingTest.cpp
     domain/GoalModelTest.cpp
-    domain/RandomTest.cpp)
+    domain/RandomTest.cpp
+    domain/SeasonSimulatorTest.cpp)
 matchday_configure_target(matchday_tests)
 target_link_libraries(matchday_tests PRIVATE
     matchday_db

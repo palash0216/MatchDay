@@ -34,7 +34,8 @@ add_library(matchday_domain STATIC
     src/domain/FixtureGenerator.cpp
     src/domain/EloRating.cpp
     src/domain/GoalModel.cpp
-    src/domain/Random.cpp)
+    src/domain/Random.cpp
+    src/domain/SeasonSimulator.cpp)
 matchday_configure_target(matchday_domain)
 
 # --- Executable: the HTTP server
