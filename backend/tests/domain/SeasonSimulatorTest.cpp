@@ -193,3 +193,41 @@ TEST(SeasonSimulator, ThrowsForUnknownTeamInRemainingFixtures) {
     input.remaining.push_back({.homeTeamId = 1, .awayTeamId = 99});
     EXPECT_THROW((void)simulateSeason(input, 10, 1), std::invalid_argument);
 }
+
+// ---------------------------------------------------------------- threads
+
+namespace {
+
+void expectIdentical(const SimulationResult& a, const SimulationResult& b) {
+    ASSERT_EQ(a.teams.size(), b.teams.size());
+    for (std::size_t i = 0; i < a.teams.size(); ++i) {
+        EXPECT_EQ(a.teams[i].teamId, b.teams[i].teamId);
+        // Exact equality on purpose: integer counters make the merge order irrelevant
+        EXPECT_EQ(a.teams[i].expectedPoints, b.teams[i].expectedPoints);
+        EXPECT_EQ(a.teams[i].averagePosition, b.teams[i].averagePosition);
+        EXPECT_EQ(a.teams[i].positionProbabilities, b.teams[i].positionProbabilities);
+    }
+}
+
+}  // namespace
+
+TEST(SeasonSimulator, ResultDoesNotDependOnTheNumberOfThreads) {
+    const auto input = freshSeason({1, 2, 3, 4, 5, 6});
+    // 4'500 = 4 full chunks + one half chunk
+    const auto oneThread = simulateSeason(input, 4'500, 42, 1);
+    for (const unsigned threads : {2U, 3U, 4U, 8U, 0U}) {
+        SCOPED_TRACE(threads);
+        expectIdentical(oneThread, simulateSeason(input, 4'500, 42, threads));
+    }
+}
+
+TEST(SeasonSimulator, MoreThreadsThanChunksIsFine) {
+    const auto input = freshSeason({1, 2, 3, 4});
+    const auto result = simulateSeason(input, 10, 1, 64);  // 1 chunk, 64 threads asked
+    EXPECT_EQ(result.iterations, 10);
+    double sum = 0.0;
+    for (const auto& team : result.teams) {
+        sum += team.pTitle;
+    }
+    EXPECT_NEAR(sum, 1.0, 1e-12);
+}

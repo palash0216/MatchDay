@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <random>
+#include <vector>
 
 namespace matchday::domain {
 
@@ -24,6 +25,20 @@ public:
 
 private:
     std::mt19937_64 engine_;
+};
+
+// Fast Poisson sampling when the same lambda is used millions of times (the simulator):
+// the cumulative probabilities are computed ONCE, so each sample is just one uniform()
+// and a short scan, with no exp() call. Gives exactly the same numbers as
+// Random::poisson(lambda) for the same random stream.
+class PoissonSampler {
+public:
+    explicit PoissonSampler(double lambda);
+
+    [[nodiscard]] int sample(Random& random) const;
+
+private:
+    std::vector<double> cumulative_;  // P(X <= 0), P(X <= 1), ...
 };
 
 // Turns (base seed, stream number) into a well-mixed, independent-looking seed,

@@ -47,9 +47,17 @@ struct SimulationResult {
 //      with computeStandings (all tie-breakers included), record each position
 //   4. turn the counts into probabilities
 //
-// Same input + same seed -> exactly the same result.
+// Parallel and reproducible: the iterations are split into fixed chunks of
+// kSimulationChunkSize; chunk c always uses the random stream deriveSeed(seed, c), and
+// worker threads just pick up the next free chunk. All counters are integers, so the
+// merge order does not matter: same input + same seed -> exactly the same result,
+// with 1 thread or 16.
+//
+// `threads`: number of worker threads, 0 = std::thread::hardware_concurrency().
 // Throws std::invalid_argument for iterations < 1 or an invalid relegationSpots.
+inline constexpr int kSimulationChunkSize = 1000;
+
 [[nodiscard]] SimulationResult simulateSeason(const SimulationInput& input, int iterations,
-                                              std::uint64_t seed);
+                                              std::uint64_t seed, unsigned threads = 0);
 
 }  // namespace matchday::domain

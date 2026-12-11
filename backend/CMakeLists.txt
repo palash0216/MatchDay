@@ -9,6 +9,7 @@ option(MATCHDAY_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 
 find_package(Drogon CONFIG REQUIRED)
 find_package(PostgreSQL REQUIRED)
+find_package(Threads REQUIRED)  # std::jthread in the season simulator
 
 # Settings every Matchday target shares: C++20, include path, warnings.
 function(matchday_configure_target target)
@@ -37,6 +38,7 @@ add_library(matchday_domain STATIC
     src/domain/Random.cpp
     src/domain/SeasonSimulator.cpp)
 matchday_configure_target(matchday_domain)
+target_link_libraries(matchday_domain PUBLIC Threads::Threads)
 
 # --- Executable: the HTTP server
 add_executable(matchday
@@ -61,3 +63,8 @@ target_link_libraries(matchday-migrate PRIVATE matchday_db)
 # --- Tests (GoogleTest + CTest)
 enable_testing()
 add_subdirectory(tests)
+
+option(MATCHDAY_BUILD_BENCHMARKS "Build the Google Benchmark microbenchmarks" OFF)
+if(MATCHDAY_BUILD_BENCHMARKS)
+    add_subdirectory(benchmarks)
+endif()
