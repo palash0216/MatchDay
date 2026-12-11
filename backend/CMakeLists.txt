@@ -46,9 +46,12 @@ add_executable(matchday
     src/api/HealthController.cpp
     src/api/ClubController.cpp
     src/api/SeasonController.cpp
+    src/api/SimulationController.cpp
     src/repository/ClubRepository.cpp
     src/repository/SeasonRepository.cpp
-    src/service/SeasonService.cpp)
+    src/repository/SimulationRepository.cpp
+    src/service/SeasonService.cpp
+    src/service/SimulationService.cpp)
 matchday_configure_target(matchday)
 target_compile_definitions(matchday PRIVATE
     MATCHDAY_VERSION="${PROJECT_VERSION}")

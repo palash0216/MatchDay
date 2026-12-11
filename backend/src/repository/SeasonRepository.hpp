@@ -10,6 +10,7 @@
 
 #include "domain/FixtureGenerator.hpp"
 #include "domain/MatchResult.hpp"
+#include "domain/SeasonSimulator.hpp"
 
 namespace matchday::repository {
 
@@ -56,6 +57,13 @@ public:
     // Finished matches in the order they were played (needed for Elo later)
     [[nodiscard]] drogon::Task<std::vector<domain::MatchResult>> findFinishedResults(
         std::int64_t seasonId) const;
+
+    // Matches still to be played (status SCHEDULED), in schedule order
+    [[nodiscard]] drogon::Task<std::vector<domain::RemainingFixture>> findScheduledFixtures(
+        std::int64_t seasonId) const;
+
+    // std::nullopt if the season does not exist
+    [[nodiscard]] drogon::Task<std::optional<int>> findRelegationSpots(std::int64_t seasonId) const;
 
     [[nodiscard]] drogon::Task<MatchPage> findMatches(std::int64_t seasonId,
                                                       std::optional<int> matchday, int limit,

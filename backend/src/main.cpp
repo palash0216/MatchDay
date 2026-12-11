@@ -1,6 +1,7 @@
 #include <drogon/drogon.h>
 #include <drogon/orm/DbClient.h>
 #include <drogon/orm/Exception.h>
+#include <trantor/net/EventLoopThread.h>
 
 #include <cstddef>
 #include <cstdlib>
@@ -13,10 +14,13 @@
 #include "api/HealthController.hpp"
 #include "api/Problem.hpp"
 #include "api/SeasonController.hpp"
+#include "api/SimulationController.hpp"
 #include "repository/ClubRepository.hpp"
 #include "repository/SeasonRepository.hpp"
+#include "repository/SimulationRepository.hpp"
 #include "service/SeasonService.hpp"
 #include "service/ServiceErrors.hpp"
+#include "service/SimulationService.hpp"
 
 int main(int argc, char* argv[]) {
     const std::span<char*> args(argv, static_cast<std::size_t>(argc));
@@ -44,9 +48,20 @@ int main(int argc, char* argv[]) {
     const auto seasonRepository = std::make_shared<matchday::repository::SeasonRepository>(db);
     const auto seasons = std::make_shared<matchday::service::SeasonService>(seasonRepository);
 
+    // A dedicated thread for CPU-heavy work (simulations), so the I/O threads stay free.
+    // Simulations queue up here one after another; each one uses all cores internally.
+    trantor::EventLoopThread simulationThread("simulation");
+    simulationThread.run();
+    const auto simulationRepository =
+        std::make_shared<matchday::repository::SimulationRepository>(db);
+    const auto simulations = std::make_shared<matchday::service::SimulationService>(
+        seasonRepository, simulationRepository, simulationThread.getLoop());
+
     drogon::app().registerController(std::make_shared<matchday::api::HealthController>(db));
     drogon::app().registerController(std::make_shared<matchday::api::ClubController>(clubs));
     drogon::app().registerController(std::make_shared<matchday::api::SeasonController>(seasons));
+    drogon::app().registerController(
+        std::make_shared<matchday::api::SimulationController>(simulations));
 
     // Last line of defence: any exception that escapes a handler becomes a Problem response
     // (RFC 9457) instead of Drogon's default HTML error page. Internal details are only logged.
