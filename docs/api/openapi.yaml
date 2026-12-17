@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Matchday API
-  version: 0.3.0
+  version: 0.4.0
   description: |
     REST API for managing amateur football leagues: seasons, fixtures,
     squads, availability, match reports, standings and season simulations.
@@ -366,6 +366,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SimulationRun'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -373,7 +375,11 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
-          $ref: '#/components/responses/Unprocessable'
+          description: Season has fewer than two teams or no fixtures yet
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 
   /seasons/{seasonId}/simulations/latest:
     get:
@@ -383,6 +389,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/SeasonId'
       responses:
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '200':
           description: Most recent simulation run with per-team probabilities
           content:
@@ -1065,16 +1073,22 @@ components:
           default: 100000
         seed:
           type: [integer, 'null']
-          description: Optional random seed for reproducible results
+          format: int64
+          minimum: 0
+          description: |
+            Optional random seed (0 .. 2^63-1). Same season state + same seed + same
+            iterations = exactly the same result. If omitted, a random seed is chosen
+            and returned, so every run can be reproduced.
 
     SimulationResult:
       type: object
-      required: [team, pTitle, pRelegation, expectedPoints, positionProbabilities]
+      required: [team, pTitle, pRelegation, expectedPoints, averagePosition, positionProbabilities]
       properties:
         team:           { $ref: '#/components/schemas/TeamRef' }
         pTitle:         { type: number, minimum: 0, maximum: 1 }
         pRelegation:    { type: number, minimum: 0, maximum: 1 }
         expectedPoints: { type: number }
+        averagePosition: { type: number, minimum: 1 }
         positionProbabilities:
           type: array
           description: Index 0 = probability of finishing 1st, index 1 = 2nd, ...
@@ -1082,14 +1096,16 @@ components:
 
     SimulationRun:
       type: object
-      required: [id, seasonId, iterations, createdAt, durationMs, results]
+      required: [id, seasonId, iterations, seed, createdAt, durationMs, results]
       properties:
         id:         { type: integer, format: int64 }
         seasonId:   { type: integer, format: int64 }
         iterations: { type: integer }
+        seed:       { type: integer, format: int64, minimum: 0 }
         createdAt:  { type: string, format: date-time }
         durationMs: { type: integer }
         results:
           type: array
+          description: Sorted by averagePosition (the most likely final table)
           items:
             $ref: '#/components/schemas/SimulationResult'
