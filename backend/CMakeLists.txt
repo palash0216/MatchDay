@@ -41,8 +41,9 @@ matchday_configure_target(matchday_domain)
 target_link_libraries(matchday_domain PUBLIC Threads::Threads)
 
 # --- Executable: the HTTP server
-add_executable(matchday
-    src/main.cpp
+# --- Library: everything behind main() — controllers, services, repositories.
+# A library (not part of the executable) so the integration tests can link the SAME code.
+add_library(matchday_app STATIC
     src/api/HealthController.cpp
     src/api/ClubController.cpp
     src/api/SeasonController.cpp
@@ -52,10 +53,16 @@ add_executable(matchday
     src/repository/SimulationRepository.cpp
     src/service/SeasonService.cpp
     src/service/SimulationService.cpp)
-matchday_configure_target(matchday)
-target_compile_definitions(matchday PRIVATE
+matchday_configure_target(matchday_app)
+target_compile_definitions(matchday_app PUBLIC
     MATCHDAY_VERSION="${PROJECT_VERSION}")
-target_link_libraries(matchday PRIVATE matchday_domain Drogon::Drogon)
+target_link_libraries(matchday_app PUBLIC matchday_domain Drogon::Drogon)
+
+# --- Executable: only main() — configuration and wiring
+add_executable(matchday
+    src/main.cpp)
+matchday_configure_target(matchday)
+target_link_libraries(matchday PRIVATE matchday_app)
 
 # --- Executable: the migration runner
 add_executable(matchday-migrate

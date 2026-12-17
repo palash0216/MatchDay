@@ -17,10 +17,20 @@
     { "name": "release", "configurePreset": "release" }
   ],
   "testPresets": [
-    {
+     {
       "name": "debug",
       "configurePreset": "debug",
       "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "unit",
+      "inherits": "debug",
+      "filter": { "include": { "label": "unit" } }
+    },
+    {
+      "name": "integration",
+      "inherits": "debug",
+      "filter": { "include": { "label": "integration" } }
     }
   ]
 }
