@@ -145,3 +145,13 @@ ctest --preset debug -R ParseMigration    # only tests whose name matches
 Tests live in `backend/tests/`, mirroring `backend/src/`
 (e.g. `src/db/Migrator.cpp` → `tests/db/MigratorTest.cpp`).
 `backend/tests/.clang-tidy` relaxes two checks that don't fit GoogleTest code.
+
+## 10. Tests and coverage
+
+See [testing.md](testing.md) for details.
+
+    cd backend
+    set -a; source ../.env; set +a
+    ctest --preset unit           # no Docker needed
+    ctest --preset integration    # needs docker compose up -d
+    ./scripts/coverage.sh         # HTML report in build/coverage/report/

@@ -6,6 +6,7 @@ project(matchday
     LANGUAGES CXX)
 
 option(MATCHDAY_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
+option(MATCHDAY_COVERAGE "Instrument the code to measure test coverage (gcov)" OFF)
 
 find_package(Drogon CONFIG REQUIRED)
 find_package(PostgreSQL REQUIRED)
@@ -21,6 +22,15 @@ function(matchday_configure_target target)
     target_compile_options(${target} PRIVATE
         -Wall -Wextra -Wpedantic -Wshadow -Wconversion
         $<$<BOOL:${MATCHDAY_WARNINGS_AS_ERRORS}>:-Werror>)
+    # --coverage: the compiler adds counters to every line/branch; running the tests
+    # writes them to .gcda files, which gcovr turns into a report. -O0 keeps the
+    # counted lines identical to the source lines. -fprofile-update=atomic: the
+    # simulator and Drogon run on many threads; plain counters would race and
+    # produce garbage (negative hit counts).
+    if(MATCHDAY_COVERAGE)
+        target_compile_options(${target} PRIVATE --coverage -O0 -fprofile-update=atomic)
+        target_link_options(${target} PRIVATE --coverage)
+    endif()
 endfunction()
 
 # --- Library: database migrations (no HTTP; reused by tools and, later, tests)

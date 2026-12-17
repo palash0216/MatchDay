@@ -10,11 +10,20 @@
       "cacheVariables": { "CMAKE_EXPORT_COMPILE_COMMANDS": "ON" }
     },
     { "name": "debug",   "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" } },
-    { "name": "release", "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" } }
+    { "name": "release", "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" } },
+    {
+  "name": "coverage",
+  "inherits": "base",
+  "cacheVariables": {
+    "CMAKE_BUILD_TYPE": "Debug",
+    "MATCHDAY_COVERAGE": "ON"
+  }
+}
   ],
   "buildPresets": [
     { "name": "debug",   "configurePreset": "debug" },
-    { "name": "release", "configurePreset": "release" }
+    { "name": "release", "configurePreset": "release" },
+    { "name": "coverage", "configurePreset": "coverage", "jobs": 2 }
   ],
   "testPresets": [
      {
@@ -31,6 +40,7 @@
       "name": "integration",
       "inherits": "debug",
       "filter": { "include": { "label": "integration" } }
-    }
+    },
+    { "name": "coverage", "configurePreset": "coverage", "output": { "outputOnFailure": true } }
   ]
 }
