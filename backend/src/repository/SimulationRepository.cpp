@@ -2,6 +2,7 @@
 
 #include <json/json.h>
 
+#include <format>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -21,6 +22,14 @@ std::string toJsonArray(const std::vector<double>& values) {
     Json::StreamWriterBuilder writer;
     writer["indentation"] = "";
     return Json::writeString(writer, array);
+}
+
+// Doubles are sent to PostgreSQL as text. Older Drogon versions format them with
+// std::to_string (6 decimals: 1/3 -> 0.333333); 17 significant digits are enough for
+// any double to survive the round trip exactly. Doing it here makes us independent
+// of the Drogon version (found by SimulationRepositoryTest.NumbersSurviveTheDatabaseExactly).
+std::string exactDouble(double value) {
+    return std::format("{:.17g}", value);
 }
 
 std::vector<double> fromJsonArray(const std::string& text) {
@@ -57,9 +66,10 @@ drogon::Task<std::int64_t> SimulationRepository::insertRun(NewSimulationRun run)
         co_await transaction->execSqlCoro(
             "INSERT INTO simulation_result (run_id, team_id, p_title, p_relegation, "
             "  expected_points, average_position, position_probabilities) "
-            "VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)",
-            runId, team.teamId, team.pTitle, team.pRelegation, team.expectedPoints,
-            team.averagePosition, toJsonArray(team.positionProbabilities));
+            "VALUES ($1, $2, $3::float8, $4::float8, $5::float8, $6::float8, $7::jsonb)",
+            runId, team.teamId, exactDouble(team.pTitle), exactDouble(team.pRelegation),
+            exactDouble(team.expectedPoints), exactDouble(team.averagePosition),
+            toJsonArray(team.positionProbabilities));
     }
     // Wait for COMMIT before returning: the caller reads the run back right away
     co_await commit(std::move(transaction));

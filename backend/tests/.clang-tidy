@@ -3,7 +3,10 @@
 #   already stops the test when the optional is empty.
 # - non-private-member-variables: GoogleTest fixtures share state with TEST_F
 #   through protected members by design.
+# - function-cognitive-complexity: every EXPECT_/ASSERT_ macro expands to branches,
+#   so a plain list of 15 checks already counts as "complex".
 InheritParentConfig: true
 Checks: >
   -bugprone-unchecked-optional-access,
-  -cppcoreguidelines-non-private-member-variables-in-classes
+  -cppcoreguidelines-non-private-member-variables-in-classes,
+  -readability-function-cognitive-complexity

@@ -29,7 +29,12 @@ TestDatabase::TestDatabase() {
     url_ = url;
 
     try {
-        auto client = drogon::orm::DbClient::newPgClient(url_, 2);
+        // Force UTC for every test session, like the official Postgres Docker image.
+        // Code that only works because the server happens to run in Europe/Berlin
+        // (e.g. naive "timestamptz + interval" across DST) must fail here.
+        const auto clientUrl = url_ + (url_.find('?') == std::string::npos ? "?" : "&") +
+                               "options=-c%20TimeZone%3DUTC";
+        auto client = drogon::orm::DbClient::newPgClient(clientUrl, 2);
         client->setTimeout(5.0);
 
         const auto name =

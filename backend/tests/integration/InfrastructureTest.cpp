@@ -27,6 +27,11 @@ TEST_F(Infrastructure, AllMigrationsAreApplied) {
               1);
 }
 
+// Time-zone-dependent bugs must not hide behind the server's configuration
+TEST_F(Infrastructure, SessionsRunInUtcWhateverTheServerSetting) {
+    EXPECT_EQ(db()->execSqlSync("SHOW timezone")[0][0].as<std::string>(), "UTC");
+}
+
 // The next two tests insert the SAME unique club name. Both can only pass if every
 // test starts with empty tables — in whatever order they run.
 TEST_F(Infrastructure, IsolationA_StartsEmpty) {
