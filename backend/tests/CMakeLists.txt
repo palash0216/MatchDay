@@ -1,6 +1,7 @@
 find_package(GTest CONFIG REQUIRED)
 include(GoogleTest)
 
+# --- Unit tests: pure logic, no Docker, milliseconds -------------------------------
 add_executable(matchday_tests
     db/MigratorTest.cpp
     domain/LeagueTableTest.cpp
@@ -15,5 +16,28 @@ target_link_libraries(matchday_tests PRIVATE
     matchday_domain
     GTest::gtest_main)
 
-# Registers every TEST() with CTest, so `ctest` can run and report them individually
-gtest_discover_tests(matchday_tests)
+# Registers every TEST() with CTest, so `ctest` can run and report them individually.
+# The label lets presets pick a group: ctest --preset unit
+gtest_discover_tests(matchday_tests
+    PROPERTIES LABELS unit)
+
+# --- Integration tests: real PostgreSQL (matchday_test), later the HTTP server -------
+add_executable(matchday_integration_tests
+    integration/TestDatabase.cpp
+    integration/TestData.cpp
+    integration/InfrastructureTest.cpp)
+matchday_configure_target(matchday_integration_tests)
+target_compile_definitions(matchday_integration_tests PRIVATE
+    MATCHDAY_MIGRATIONS_DIR="${PROJECT_SOURCE_DIR}/db/migrations")
+target_link_libraries(matchday_integration_tests PRIVATE
+    matchday_app
+    matchday_db
+    GTest::gtest_main)
+
+# RUN_SERIAL: all integration tests share one database, so never run two at once.
+# SKIP_REGULAR_EXPRESSION: a GTEST_SKIP (no database) shows as "skipped", not "passed".
+gtest_discover_tests(matchday_integration_tests
+    PROPERTIES
+        LABELS integration
+        RUN_SERIAL TRUE
+        SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")
