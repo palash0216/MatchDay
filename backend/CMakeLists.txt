@@ -44,6 +44,7 @@ target_link_libraries(matchday_domain PUBLIC Threads::Threads)
 # --- Library: everything behind main() — controllers, services, repositories.
 # A library (not part of the executable) so the integration tests can link the SAME code.
 add_library(matchday_app STATIC
+    src/app/Application.cpp
     src/api/HealthController.cpp
     src/api/ClubController.cpp
     src/api/SeasonController.cpp
