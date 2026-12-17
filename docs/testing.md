@@ -1,0 +1,157 @@
+# Testing
+
+How Matchday is tested, what each kind of test covers, and how to run and extend it.
+
+## Test pyramid
+
+```
+                 ┌───────────────────────┐
+                 │  API tests (22)        │  real server in the test process,
+                 │  tests/integration/    │  HTTP requests, Problem JSON
+                 │  ApiTest.cpp           │
+              ┌──┴───────────────────────┴──┐
+              │  Integration tests (42)       │  real PostgreSQL (matchday_test):
+              │  tests/integration/           │  migrator, repositories, SQL,
+              │                               │  transactions, locking
+           ┌──┴───────────────────────────────┴──┐
+           │  Unit tests (111)                     │  pure C++ domain logic:
+           │  tests/domain/, tests/db/             │  league table, fixtures, Elo,
+           │                                       │  goal model, random, simulator
+           └───────────────────────────────────────┘
+```
+
+Many fast unit tests at the bottom, fewer slower tests at the top. Each level
+tests what the level below cannot:
+
+| Level | Runs in | Needs | Catches |
+|---|---|---|---|
+| Unit | ~1 s | nothing | logic errors, edge cases, algorithm properties |
+| Integration | ~3 s | PostgreSQL | wrong SQL, type mismatches, transactions, locking, time zones |
+| API | ~3 s | PostgreSQL | routing, status codes, JSON shape, error format, wiring |
+
+## Running the tests
+
+```bash
+cd backend
+set -a; source ../.env; set +a          # MATCHDAY_TEST_DATABASE_URL
+docker compose up -d                    # from the repo root, for integration/API tests
+
+ctest --preset unit                     # unit tests only, no Docker needed
+ctest --preset integration              # integration + API tests
+ctest --preset debug                    # everything
+
+# One test binary directly (more output, gtest options)
+./build/debug/tests/matchday_integration_tests --gtest_filter='ApiTest.*'
+./build/debug/tests/matchday_integration_tests --gtest_shuffle --gtest_repeat=20
+```
+
+Without `MATCHDAY_TEST_DATABASE_URL`, integration tests are reported as
+**skipped** (with the reason), never as passed.
+
+On WSL with little memory, build with `-j 2` (each Drogon file needs ~1 GB).
+
+## The test database
+
+- Database `matchday_test` in the same Postgres container, created by
+  `backend/db/init/01-create-test-database.sql` on a new volume.
+  For an existing volume: `docker compose exec db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "CREATE DATABASE matchday_test;"`
+- **Safety:** the tests refuse any database whose name does not end in `_test`,
+  because they delete all data.
+- Migrations are applied once per test run.
+- Before **every** test, all tables are truncated (table list read from
+  PostgreSQL, so new tables are included automatically).
+- Test sessions always run with `TimeZone=UTC` (like the official Postgres
+  image), so time-zone bugs cannot hide behind a server configured for Europe/Berlin.
+
+## Writing a new test
+
+**Unit test** (pure logic): add a `TEST()` to the matching file in `tests/domain/`.
+
+**Repository test:**
+
+```cpp
+#include "DatabaseTest.hpp"
+#include "repository/SeasonRepository.hpp"
+
+class MyRepositoryTest : public DatabaseTest {};   // empty tables, skip without DB
+
+TEST_F(MyRepositoryTest, DoesSomething) {
+    const auto season = data().season({.teams = 4});          // builders
+    const repository::SeasonRepository seasons(db());
+    const auto teams = run(seasons.findTeams(season.seasonId));   // run() = sync_wait
+    EXPECT_EQ(teams.size(), 4U);
+}
+```
+
+**API test:** add a `TEST_F(ApiTest, ...)` in `tests/integration/ApiTest.cpp`;
+use `api().get(...)`, `api().postJson(...)`, `api().post(...)` (raw body) and
+`expectProblem(response, status)` for errors.
+
+New `.cpp` files must be added to `tests/CMakeLists.txt`.
+
+Rules we follow:
+
+- One behaviour per test; the name says which (`DuplicateClubNameIs409`).
+- Arrange / Act / Assert, separated by blank lines.
+- Tests create their own data — never rely on seed data or on other tests.
+- Regression tests name the bug they protect against in a comment.
+- No sleeps to "wait for" results — except to force a race on purpose.
+
+## Mutation checks
+
+A test that cannot fail is worthless. For every safety mechanism we removed the
+fix once and confirmed that a test fails:
+
+| Removed | Failing test |
+|---|---|
+| `pg_advisory_lock` in the migrator | `ConcurrentRunnersApplyEachMigrationExactlyOnce` |
+| `BEGIN` around a migration | `MigrationAndItsRecordAreCommittedTogether` |
+| numeric sort of migrations | `AppliesInNumericOrderNotAlphabetical` |
+| checksum comparison | `EditedAppliedMigrationIsRejectedAndNothingElseRuns` |
+| `FOR UPDATE` on fixture generation | `ParallelInsertsCreateTheScheduleExactlyOnce` |
+| time-zone-aware kickoff arithmetic | `KickoffStaysAtLocalTimeAcrossDaylightSavingChange` |
+| `::int` casts on LIMIT/OFFSET | `MatchesArePaginatedWithTotal` |
+| awaiting COMMIT (fixtures / simulations) | `…AreVisibleImmediatelyAfterInsertReturns` |
+| framework error handler (404/405) | `UnknownUrlIsProblemJson`, `WrongMethodIsProblemJson` |
+
+Two findings from this: the rollback test alone did not catch a missing `BEGIN`
+(PostgreSQL already runs a multi-statement string as one implicit transaction),
+and the DST test passed on a server in Europe/Berlin even with the bug present
+(hence the forced UTC sessions).
+
+## Coverage
+
+```bash
+cd backend
+./scripts/coverage.sh          # needs gcovr: pipx install gcovr
+# open build/coverage/report/index.html
+```
+
+The script configures the `coverage` preset (`--coverage -O0
+-fprofile-update=atomic`), runs all tests and writes an HTML report.
+`-fprofile-update=atomic` is required: the simulator and Drogon are
+multithreaded, and plain counters race (gcovr reports negative hit counts).
+
+Coverage on 2026-12-17 (175 tests, `main.cpp` and the migrate CLI excluded):
+
+| Layer | Lines |
+|---|---|
+| domain | 98.0 % |
+| db (migrator) | 99.1 % |
+| service | 100 % |
+| repository | 95.0 % |
+| api | 92.9 % |
+| app (wiring, error handler) | 69.6 % |
+| **total** | **95.3 %** lines, 86.5 % branches |
+
+### Known gaps
+
+- **503 / 500 responses** (`Application.cpp`): need a database outage or an
+  unexpected exception during a request. Planned with the CI setup (stop the
+  database container during a test).
+- **Exceptions thrown inside simulator worker threads**: input is validated
+  before the threads start, so this path cannot be reached from the API.
+- **`Application::connect`**: tests use the test database's own client.
+
+Coverage shows which lines ran — not whether the results were checked. The
+mutation checks above are the stronger signal.
