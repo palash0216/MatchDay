@@ -7,6 +7,7 @@
 #include <string>
 
 #include "security/PasswordHasher.hpp"
+#include "service/AuthService.hpp"
 
 namespace matchday::app {
 
@@ -14,7 +15,11 @@ namespace matchday::app {
 struct SecurityConfig {
     std::string jwtSecret;  // MATCHDAY_JWT_SECRET, at least 32 bytes
     security::HashCost hashCost = security::HashCost::Interactive;
+    service::LoginLimits loginLimits{};
 };
+
+// Largest request body we accept (JSON only; nothing here needs more)
+inline constexpr std::size_t kMaxRequestBodyBytes = std::size_t{64} * 1024;
 
 // Everything main() used to wire by hand, in one place: repositories, services,
 // controllers and the error handler. The server and the API tests use the SAME code,
@@ -30,8 +35,13 @@ public:
     // The production connection pool: 4 connections, 5 s query timeout
     [[nodiscard]] static drogon::orm::DbClientPtr connect(const std::string& databaseUrl);
 
+    // Tests: every test starts with fresh login counters
+    void resetLoginRateLimits() const;
+
 private:
     trantor::EventLoopThread simulationThread_;
+    trantor::EventLoopThread hashingThread_;
+    std::shared_ptr<service::AuthService> auth_;
 };
 
 }  // namespace matchday::app

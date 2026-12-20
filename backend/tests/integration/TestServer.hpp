@@ -4,6 +4,7 @@
 #include <json/json.h>
 #include <trantor/net/EventLoopThread.h>
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -29,6 +30,8 @@ struct ApiResponse {
     std::string location;
     std::string cacheControl;
     std::string wwwAuthenticate;
+    std::string retryAfter;
+    std::map<std::string, std::string> headers;  // all, lower-case names
     std::string body;
     Json::Value json;  // null if the body is not JSON
 };
@@ -59,6 +62,9 @@ public:
                                    const Bearer& auth = {}) const;
 
     void stop();
+
+    // Fresh login rate-limit counters (all tests come from 127.0.0.1)
+    void resetLoginRateLimits() const;
 
 private:
     TestServer();
