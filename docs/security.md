@@ -1,7 +1,6 @@
 # Security
 
-Security model of the Matchday backend. Started in Phase 7, step 1 (issue #62);
-completed in step 6 (issue #67).
+Security model of the Matchday backend, built in Phase 7 (issues #62–#67).
 
 Decisions and alternatives: [ADR 0002](adr/0002-authentication.md).
 
@@ -35,7 +34,7 @@ Decisions and alternatives: [ADR 0002](adr/0002-authentication.md).
 | **I**nformation disclosure | user enumeration via login | same answer ✅ (#63) + same timing via dummy hash ✅ (#66) | ✅ |
 | **I**nformation disclosure | secrets in Git / logs | `.env` git-ignored; log capture test: no passwords/tokens/secret in logs | ✅ (#66) — one dev password leaked earlier, rotated |
 | **D**enial of service | expensive hashes / huge bodies as a weapon | rate limit checked before hashing, hashing off the I/O threads, max password 256, max body 64 KiB | ✅ (#66) |
-| **E**levation of privilege | PLAYER calls ADMIN endpoints | role check per endpoint ✅ (#64), access matrix test → #67 | partly |
+| **E**levation of privilege | PLAYER calls ADMIN endpoints | role check per endpoint ✅ (#64), access matrix test over every route ✅ (#67) | ✅ |
 | **E**levation of privilege | "first sign-up becomes admin" | no self-registration; admin created by CLI | ✅ |
 
 ## Passwords
@@ -130,8 +129,49 @@ set -a; source ../.env; set +a
 
 For scripts: `printf '%s\n' "$PASSWORD" | matchday-admin create-user …`
 
-## Known limits (so far)
+## Access matrix test
 
-- No HTTPS in local development — production TLS is part of Phase 13.
-- No refresh tokens; no MFA; no email verification or password reset.
-- No audit log table yet.
+`tests/integration/AccessMatrixTest.cpp` holds one table — every endpoint with its
+access level (public / logged in / ADMIN) — and checks it against 7 kinds of
+callers: anonymous, invalid token, no roles, PLAYER, COACH, REFEREE, ADMIN
+(15 endpoints × 7 callers = 105 checks).
+
+- Denied callers must get **exactly** the access-control answer: 401 with Problem
+  type `unauthorized`, or 403 with type `forbidden`. (The login's own 401
+  `invalid-credentials` is a business answer, not a denial.)
+- Allowed callers must not be denied and must not cause a 5xx.
+- A second test compares the table with Drogon's registered routes
+  (`getHandlersInfo()`): **a new endpoint without an entry fails the build**, so
+  nobody can add a route and forget to decide who may call it.
+- Mutation-checked: removing `AdminFilter` from a route, or adding a route
+  without a table entry, makes the tests fail.
+
+## OWASP Top 10 (2021) — where we stand
+
+| Risk | Status in Matchday |
+|---|---|
+| A01 Broken Access Control | ✅ filters per route, roles from DB, access matrix over every route, lock-out protection |
+| A02 Cryptographic Failures | ✅ Argon2id, HS256 with ≥ 256-bit secret · ⏳ HTTPS/TLS in Phase 13 |
+| A03 Injection | ✅ only parameterised SQL (`$1`, `$2` …), no string-built queries |
+| A04 Insecure Design | ✅ threat model (STRIDE), no self-registration, rate limits checked before expensive work |
+| A05 Security Misconfiguration | ✅ secrets only from the environment, server refuses weak/missing secret, no `Server` header, security headers · ⏳ container hardening Phase 10 |
+| A06 Vulnerable Components | ⏳ pinned versions via vcpkg baseline; automated dependency scanning in CI (Phase 11) |
+| A07 Identification & Authentication Failures | ✅ rate limits, no enumeration (answer + timing), password policy, short-lived tokens |
+| A08 Software & Data Integrity Failures | ✅ signed tokens, migration checksums · ⏳ signed builds/images later |
+| A09 Logging & Monitoring Failures | ✅ audit lines for role changes, test that no secrets are logged · ⏳ central logging and alerts Phase 12 |
+| A10 Server-Side Request Forgery | ✅ not applicable yet (the server makes no outgoing requests); revisit in Phase 8 (external data) |
+
+## Known limits
+
+- **No HTTPS** in local development — TLS and `Strict-Transport-Security` in Phase 13.
+- **No refresh tokens:** users log in again after one hour. No token revocation
+  list (roles are re-checked, but a valid token of an existing user works until it expires).
+- **No MFA, no email verification, no password reset** (no mail service yet).
+- **Rate-limit counters** are per instance and lost on restart; with several
+  instances they need a shared store (Phase 12). Behind a proxy the client IP must
+  come from a trusted `X-Forwarded-For`.
+- **Audit trail** is log lines only, no tamper-resistant audit table.
+- **CORS** not configured yet — needed when the React frontend arrives (Phase 9).
+- **Secret rotation:** changing `MATCHDAY_JWT_SECRET` logs everyone out; no key IDs (`kid`) yet.
+- A real dev database password was once committed to `.env.example`; it was rotated,
+  and `.env.example` now holds placeholders only.

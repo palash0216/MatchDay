@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Matchday API
-  version: 0.4.0
+  version: 0.5.0
   description: |
     REST API for managing amateur football leagues: seasons, fixtures,
     squads, availability, match reports, standings and season simulations.
@@ -12,6 +12,17 @@ info:
     - Lists are paginated with `limit` and `offset`.
     - `x-required-roles` lists the roles allowed to call an operation.
       Operations without it are public.
+
+    Authentication (Phase 7):
+    - `POST /auth/login` returns a JWT (HS256, 1 hour). Send it as
+      `Authorization: Bearer <token>`.
+    - No or invalid token on a protected operation → 401 with a
+      `WWW-Authenticate: Bearer` header. Valid token, missing role → 403.
+    - Roles are checked against the database on every request.
+    - Failed logins are rate-limited (429 with `Retry-After`).
+    - Request bodies larger than 64 KiB → 413.
+    - Every response carries security headers (nosniff, DENY framing,
+      no-referrer, CSP `default-src 'none'`).
   license:
     name: MIT
 
@@ -89,8 +100,9 @@ paths:
     post:
       tags: [Clubs]
       summary: Create a club
-      description: Authentication and the ADMIN role will be required from Phase 7.
       operationId: createClub
+      security: [{ bearerAuth: [] }]
+      x-required-roles: [ADMIN]
       requestBody:
         required: true
         content:
@@ -109,6 +121,10 @@ paths:
                 $ref: '#/components/schemas/Club'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '409':
           description: A club with this name already exists
           content:
@@ -148,6 +164,9 @@ paths:
     post:
       tags: [Auth]
       summary: Log in and receive a JWT
+      description: |
+        Failed attempts are limited to 5 per minute per (IP, email) and 20 per
+        minute per IP; then 429 with `Retry-After`, even for the correct password.
       operationId: login
       requestBody:
         required: true
@@ -162,8 +181,34 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TokenResponse'
+          headers:
+            Cache-Control:
+              description: Always `no-store` — a token is a credential
+              schema: { type: string, const: no-store }
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Email or password is wrong (same answer and timing for unknown emails)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /me:
+    get:
+      tags: [Auth]
+      summary: The current user with current roles
+      operationId: getMe
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: The logged-in user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
         '401':
           $ref: '#/components/responses/Unauthorized'
 
@@ -234,8 +279,10 @@ paths:
         other team home and away; second half mirrors the first). Matchday k kicks off at
         firstKickoff + (k - 1) * daysBetweenMatchdays on the Europe/Berlin wall clock.
         Runs in one transaction with the season row locked, so concurrent requests cannot
-        create fixtures twice. Authentication (ADMIN) will be required from Phase 7.
+        create fixtures twice.
       operationId: generateFixtures
+      security: [{ bearerAuth: [] }]
+      x-required-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/SeasonId'
       requestBody:
@@ -257,6 +304,10 @@ paths:
                 $ref: '#/components/schemas/FixtureGenerationResult'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -671,6 +722,12 @@ paths:
       responses:
         '204':
           description: User has the role
+        '400':
+          description: Invalid user id or unknown role
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -680,6 +737,7 @@ paths:
     delete:
       tags: [Users]
       summary: Revoke a role from a user (A4)
+      description: Idempotent. An administrator cannot remove their own ADMIN role (409).
       operationId: revokeRole
       security: [{ bearerAuth: [] }]
       x-required-roles: [ADMIN]
@@ -689,12 +747,24 @@ paths:
       responses:
         '204':
           description: Role removed (or user did not have it)
+        '400':
+          description: Invalid user id or unknown role
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: Administrators cannot remove their own ADMIN role
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 
 components:
   securitySchemes:
@@ -769,11 +839,27 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     Unauthorized:
-      description: Missing or invalid token / wrong credentials
+      description: Missing, invalid or expired token
+      headers:
+        WWW-Authenticate:
+          description: '`Bearer realm="matchday"`, plus `error="invalid_token"` for a bad token'
+          schema: { type: string }
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    TooManyRequests:
+      description: Too many failed login attempts
+      headers:
+        Retry-After:
+          description: Seconds until a new attempt makes sense
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PayloadTooLarge:
+      description: Request body larger than 64 KiB
     Forbidden:
       description: Authenticated, but not allowed to perform this action
       content:
@@ -887,7 +973,19 @@ components:
       required: [email, password]
       properties:
         email:    { type: string, format: email }
-        password: { type: string, format: password, minLength: 8 }
+        password: { type: string, format: password, minLength: 1, maxLength: 256 }
+
+    UserProfile:
+      type: object
+      required: [id, email, displayName, roles]
+      properties:
+        id:          { type: integer, format: int64 }
+        email:       { type: string, format: email }
+        displayName: { type: string }
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Role'
 
     TokenResponse:
       type: object
