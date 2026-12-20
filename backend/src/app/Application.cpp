@@ -9,6 +9,7 @@
 #include <memory>
 #include <utility>
 
+#include "api/AuthController.hpp"
 #include "api/ClubController.hpp"
 #include "api/HealthController.hpp"
 #include "api/Problem.hpp"
@@ -17,6 +18,9 @@
 #include "repository/ClubRepository.hpp"
 #include "repository/SeasonRepository.hpp"
 #include "repository/SimulationRepository.hpp"
+#include "repository/UserRepository.hpp"
+#include "security/TokenService.hpp"
+#include "service/AuthService.hpp"
 #include "service/SeasonService.hpp"
 #include "service/ServiceErrors.hpp"
 #include "service/SimulationService.hpp"
@@ -34,7 +38,11 @@ drogon::orm::DbClientPtr Application::connect(const std::string& databaseUrl) {
     return db;
 }
 
-Application::Application(const drogon::orm::DbClientPtr& db) : simulationThread_("simulation") {
+Application::Application(const drogon::orm::DbClientPtr& db, const SecurityConfig& security)
+    : simulationThread_("simulation") {
+    // First, so a bad secret stops everything before any thread starts
+    const auto tokens = std::make_shared<const security::TokenService>(security.jwtSecret);
+
     // A dedicated thread for CPU-heavy work (simulations), so the I/O threads stay free.
     // Simulations queue up here one after another; each one uses all cores internally.
     simulationThread_.run();
@@ -47,7 +55,12 @@ Application::Application(const drogon::orm::DbClientPtr& db) : simulationThread_
     const auto simulations = std::make_shared<service::SimulationService>(
         seasonRepository, simulationRepository, simulationThread_.getLoop());
 
+    const auto hasher = std::make_shared<const security::PasswordHasher>(security.hashCost);
+    const auto users = std::make_shared<repository::UserRepository>(db);
+    const auto auth = std::make_shared<service::AuthService>(users, hasher, tokens);
+
     drogon::app().registerController(std::make_shared<api::HealthController>(db));
+    drogon::app().registerController(std::make_shared<api::AuthController>(auth));
     drogon::app().registerController(std::make_shared<api::ClubController>(clubs));
     drogon::app().registerController(std::make_shared<api::SeasonController>(seasons));
     drogon::app().registerController(std::make_shared<api::SimulationController>(simulations));

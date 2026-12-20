@@ -13,11 +13,15 @@
 
 namespace matchday::testing {
 
+// Fixed secret for the test server (tests may create their own tokens with it)
+inline constexpr const char* kTestJwtSecret = "test-secret-that-is-long-enough-for-hs256!";
+
 // What a test needs from an HTTP response
 struct ApiResponse {
     int status = 0;
     std::string contentType;
     std::string location;
+    std::string cacheControl;
     std::string body;
     Json::Value json;  // null if the body is not JSON
 };

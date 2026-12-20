@@ -28,8 +28,8 @@ Decisions and alternatives: [ADR 0002](adr/0002-authentication.md).
 | STRIDE | Threat | Countermeasure | Status |
 |---|---|---|---|
 | **S**poofing | guessing / stuffing passwords | Argon2id, rate limit on login | hashing ✅ · rate limit → #66 |
-| **S**poofing | forged token (`alg: none`, other secret) | signature + algorithm + issuer check | → #63 |
-| **T**ampering | changing roles inside a token | signature; roles re-read from DB | → #63, #64 |
+| **S**poofing | forged token (`alg: none`, other secret) | signature + algorithm + issuer check | ✅ (#63) |
+| **T**ampering | changing roles inside a token | signature ✅ (#63); roles re-read from DB → #64 | partly |
 | **R**epudiation | "I did not change that result" | log who did what (user id) | partly (logs); audit table later |
 | **I**nformation disclosure | password recovery from a DB dump | Argon2id, random salt per password | ✅ |
 | **I**nformation disclosure | user enumeration via login | same answer + same timing for unknown emails | → #66 |
@@ -46,6 +46,18 @@ Decisions and alternatives: [ADR 0002](adr/0002-authentication.md).
 - Rules: 12–256 characters, no composition rules (NIST SP 800-63B).
 - `matchday-admin` reads passwords without echo, never from command-line
   arguments (shell history, `ps`).
+
+## Tokens
+
+- JWT, HS256, signed with `MATCHDAY_JWT_SECRET` (≥ 32 bytes; the server refuses
+  to start without it). Generate one with `openssl rand -base64 48`.
+- Claims: `iss` = `matchday`, `sub` = user id, `roles`, `iat`, `exp` (1 hour).
+- Verification accepts **only** HS256 with our secret and our issuer, and rejects
+  expired, unsigned (`alg: none`) and tampered tokens (unit tests for each).
+- A token is only base64url-encoded, not encrypted: anyone can read the payload,
+  so it never contains secrets.
+- Login responses carry `Cache-Control: no-store`.
+- Wrong password and unknown email give the identical 401 response.
 
 ## Creating the first administrator
 

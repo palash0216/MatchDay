@@ -1,0 +1,80 @@
+#include "security/TokenService.hpp"
+
+// jsoncpp adapter: the JSON library Drogon already uses. (vcpkg builds jwt-cpp
+// without its bundled picojson, so a JSON "traits" choice is required anyway.)
+#include <jwt-cpp/traits/open-source-parsers-jsoncpp/defaults.h>
+
+#include <charconv>
+#include <exception>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+namespace matchday::security {
+
+TokenService::TokenService(std::string secret, std::chrono::seconds lifetime)
+    : secret_(std::move(secret)), lifetime_(lifetime) {
+    if (secret_.size() < kMinSecretBytes) {
+        throw std::invalid_argument("JWT secret must be at least " +
+                                    std::to_string(kMinSecretBytes) + " bytes long");
+    }
+}
+
+IssuedToken TokenService::issue(std::int64_t userId, const std::vector<Role>& roles) const {
+    std::vector<std::string> roleNames;
+    roleNames.reserve(roles.size());
+    for (const auto role : roles) {
+        roleNames.emplace_back(toString(role));
+    }
+    const auto now = std::chrono::system_clock::now();
+
+    auto token = jwt::create()
+                     .set_type("JWT")
+                     .set_issuer(std::string(kIssuer))
+                     .set_subject(std::to_string(userId))
+                     .set_issued_at(now)
+                     .set_expires_at(now + lifetime_)
+                     .set_payload_claim("roles", jwt::claim(roleNames.begin(), roleNames.end()))
+                     .sign(jwt::algorithm::hs256{secret_});
+    return {.token = std::move(token), .expiresIn = lifetime_};
+}
+
+std::optional<TokenClaims> TokenService::verify(std::string_view token) const {
+    try {
+        const auto decoded = jwt::decode(std::string(token));
+
+        // allow_algorithm: ONLY HS256 with our secret. A token that says
+        // "alg":"none" (no signature) or any other algorithm is rejected — the
+        // classic JWT attack is a server that trusts the alg field of the token.
+        jwt::verify()
+            .allow_algorithm(jwt::algorithm::hs256{secret_})
+            .with_issuer(std::string(kIssuer))
+            .verify(decoded);  // also checks exp (and nbf/iat if present)
+
+        if (!decoded.has_expires_at() || !decoded.has_subject()) {
+            return std::nullopt;  // our tokens always have both
+        }
+        const auto subject = decoded.get_subject();
+        TokenClaims claims{.userId = 0, .roles = {}, .expiresAt = decoded.get_expires_at()};
+        const char* const first = std::to_address(subject.cbegin());
+        const char* const last = std::to_address(subject.cend());
+        const auto [end, error] = std::from_chars(first, last, claims.userId);
+        if (error != std::errc{} || end != last || claims.userId <= 0) {
+            return std::nullopt;
+        }
+
+        if (decoded.has_payload_claim("roles")) {
+            for (const auto& value : decoded.get_payload_claim("roles").as_array()) {
+                if (const auto role = parseRole(value.asString())) {
+                    claims.roles.push_back(*role);
+                }
+            }
+        }
+        return claims;
+    } catch (const std::exception&) {
+        return std::nullopt;  // malformed, bad signature, expired, wrong type, ...
+    }
+}
+
+}  // namespace matchday::security
