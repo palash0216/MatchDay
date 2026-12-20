@@ -9,11 +9,13 @@ add_executable(matchday_tests
     domain/EloRatingTest.cpp
     domain/GoalModelTest.cpp
     domain/RandomTest.cpp
-    domain/SeasonSimulatorTest.cpp)
+    domain/SeasonSimulatorTest.cpp
+    security/PasswordHasherTest.cpp)
 matchday_configure_target(matchday_tests)
 target_link_libraries(matchday_tests PRIVATE
     matchday_db
     matchday_domain
+    matchday_security
     GTest::gtest_main)
 
 # Registers every TEST() with CTest, so `ctest` can run and report them individually.
@@ -31,10 +33,14 @@ add_executable(matchday_integration_tests
     integration/SeasonRepositoryTest.cpp
     integration/SimulationRepositoryTest.cpp
     integration/TestServer.cpp
-    integration/ApiTest.cpp)
+    integration/ApiTest.cpp
+    integration/UserRepositoryTest.cpp)
 matchday_configure_target(matchday_integration_tests)
 target_compile_definitions(matchday_integration_tests PRIVATE
-    MATCHDAY_MIGRATIONS_DIR="${PROJECT_SOURCE_DIR}/db/migrations")
+    MATCHDAY_MIGRATIONS_DIR="${PROJECT_SOURCE_DIR}/db/migrations"
+    MATCHDAY_ADMIN_BINARY="$<TARGET_FILE:matchday-admin>")
+# The CLI test runs the real matchday-admin binary -> build it first
+add_dependencies(matchday_integration_tests matchday-admin)
 target_link_libraries(matchday_integration_tests PRIVATE
     matchday_app
     matchday_db

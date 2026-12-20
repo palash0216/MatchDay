@@ -10,7 +10,18 @@ option(MATCHDAY_COVERAGE "Instrument the code to measure test coverage (gcov)" O
 
 find_package(Drogon CONFIG REQUIRED)
 find_package(PostgreSQL REQUIRED)
-find_package(Threads REQUIRED)  # std::jthread in the season simulator
+find_package(Threads REQUIRED)
+
+# libsodium (password hashing). vcpkg ships a CMake config ("unofficial-sodium");
+# Linux distribution packages only have pkg-config -> fall back to that.
+find_package(unofficial-sodium CONFIG QUIET)
+if(TARGET unofficial-sodium::sodium)
+    set(MATCHDAY_SODIUM unofficial-sodium::sodium)
+else()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(SODIUM REQUIRED IMPORTED_TARGET libsodium)
+    set(MATCHDAY_SODIUM PkgConfig::SODIUM)
+endif()  # std::jthread in the season simulator
 
 # Settings every Matchday target shares: C++20, include path, warnings.
 function(matchday_configure_target target)
@@ -51,6 +62,12 @@ matchday_configure_target(matchday_domain)
 target_link_libraries(matchday_domain PUBLIC Threads::Threads)
 
 # --- Executable: the HTTP server
+# --- Library: security building blocks (no HTTP, no database)
+add_library(matchday_security STATIC
+    src/security/PasswordHasher.cpp)
+matchday_configure_target(matchday_security)
+target_link_libraries(matchday_security PRIVATE ${MATCHDAY_SODIUM})
+
 # --- Library: everything behind main() — controllers, services, repositories.
 # A library (not part of the executable) so the integration tests can link the SAME code.
 add_library(matchday_app STATIC
@@ -62,12 +79,13 @@ add_library(matchday_app STATIC
     src/repository/ClubRepository.cpp
     src/repository/SeasonRepository.cpp
     src/repository/SimulationRepository.cpp
+    src/repository/UserRepository.cpp
     src/service/SeasonService.cpp
     src/service/SimulationService.cpp)
 matchday_configure_target(matchday_app)
 target_compile_definitions(matchday_app PUBLIC
     MATCHDAY_VERSION="${PROJECT_VERSION}")
-target_link_libraries(matchday_app PUBLIC matchday_domain Drogon::Drogon)
+target_link_libraries(matchday_app PUBLIC matchday_domain matchday_security Drogon::Drogon)
 
 # --- Executable: only main() — configuration and wiring
 add_executable(matchday
@@ -76,6 +94,11 @@ matchday_configure_target(matchday)
 target_link_libraries(matchday PRIVATE matchday_app)
 
 # --- Executable: the migration runner
+add_executable(matchday-admin
+    src/tools/admin_main.cpp)
+matchday_configure_target(matchday-admin)
+target_link_libraries(matchday-admin PRIVATE matchday_app)
+
 add_executable(matchday-migrate
     src/tools/migrate_main.cpp)
 matchday_configure_target(matchday-migrate)
