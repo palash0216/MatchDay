@@ -82,15 +82,18 @@ add_library(matchday_app STATIC
     src/api/HealthController.cpp
     src/api/MeController.cpp
     src/api/ClubController.cpp
+    src/api/ErrorMapping.cpp
     src/api/SeasonController.cpp
     src/api/SimulationController.cpp
+    src/api/UserController.cpp
     src/repository/ClubRepository.cpp
     src/repository/SeasonRepository.cpp
     src/repository/SimulationRepository.cpp
     src/repository/UserRepository.cpp
     src/service/AuthService.cpp
     src/service/SeasonService.cpp
-    src/service/SimulationService.cpp)
+    src/service/SimulationService.cpp
+    src/service/UserService.cpp)
 matchday_configure_target(matchday_app)
 target_compile_definitions(matchday_app PUBLIC
     MATCHDAY_VERSION="${PROJECT_VERSION}")

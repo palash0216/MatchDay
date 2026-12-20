@@ -54,6 +54,11 @@ public:
 
     [[nodiscard]] drogon::Task<std::vector<security::Role>> findRoles(std::int64_t userId) const;
 
+    // Idempotent: granting a role the user already has, or revoking one they do not
+    // have, changes nothing and is not an error
+    [[nodiscard]] drogon::Task<> grantRole(std::int64_t userId, security::Role role) const;
+    [[nodiscard]] drogon::Task<> revokeRole(std::int64_t userId, security::Role role) const;
+
     // Profile with the CURRENT roles; std::nullopt if the user no longer exists
     [[nodiscard]] drogon::Task<std::optional<UserProfile>> findById(std::int64_t userId) const;
 
