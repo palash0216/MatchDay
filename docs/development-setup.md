@@ -155,3 +155,19 @@ See [testing.md](testing.md) for details.
     ctest --preset unit           # no Docker needed
     ctest --preset integration    # needs docker compose up -d
     ./scripts/coverage.sh         # HTML report in build/coverage/report/
+
+## 11. Security setup
+
+See [security.md](security.md) for the full model.
+
+    # .env needs a JWT signing secret (at least 32 bytes):
+    echo "MATCHDAY_JWT_SECRET=$(openssl rand -base64 48)" >> .env
+
+    # Create the first administrator (password is asked without echo):
+    cd backend
+    set -a; source ../.env; set +a
+    ./build/debug/matchday-admin create-user --email you@example.org --name "Your Name" --role ADMIN
+
+    # Log in:
+    curl -s -X POST -H 'Content-Type: application/json' \
+      -d '{"email":"you@example.org","password":"..."}' localhost:8080/api/v1/auth/login
