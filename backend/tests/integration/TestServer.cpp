@@ -77,7 +77,10 @@ TestServer::TestServer() {
             .setThreadNum(2)
             .setLogLevel(trantor::Logger::kWarn)  // keep test output readable
             .disableSigtermHandling();
-        application_.emplace(database.client());
+        // Fast hashing: logins in tests must not cost 67 ms each
+        application_.emplace(
+            database.client(),
+            app::SecurityConfig{.jwtSecret = kTestJwtSecret, .hashCost = security::HashCost::Fast});
 
         // app().run() blocks until quit(), so it gets its own thread
         serverThread_ = std::thread([] { drogon::app().run(); });
@@ -131,6 +134,7 @@ ApiResponse TestServer::execute(const drogon::HttpRequestPtr& request) const {
     api.status = static_cast<int>(response->statusCode());
     api.contentType = response->getHeader("content-type");
     api.location = response->getHeader("location");
+    api.cacheControl = response->getHeader("cache-control");
     api.body = std::string(response->body());
     if (const auto json = response->getJsonObject()) {
         api.json = *json;

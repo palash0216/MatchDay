@@ -11,6 +11,7 @@ option(MATCHDAY_COVERAGE "Instrument the code to measure test coverage (gcov)" O
 find_package(Drogon CONFIG REQUIRED)
 find_package(PostgreSQL REQUIRED)
 find_package(Threads REQUIRED)
+find_package(jwt-cpp CONFIG REQUIRED)  # JSON Web Tokens (header-only, uses OpenSSL)
 
 # libsodium (password hashing). vcpkg ships a CMake config ("unofficial-sodium");
 # Linux distribution packages only have pkg-config -> fall back to that.
@@ -64,14 +65,19 @@ target_link_libraries(matchday_domain PUBLIC Threads::Threads)
 # --- Executable: the HTTP server
 # --- Library: security building blocks (no HTTP, no database)
 add_library(matchday_security STATIC
-    src/security/PasswordHasher.cpp)
+    src/security/PasswordHasher.cpp
+    src/security/TokenService.cpp)
 matchday_configure_target(matchday_security)
-target_link_libraries(matchday_security PRIVATE ${MATCHDAY_SODIUM})
+# Drogon::Drogon only for jsoncpp, which jwt-cpp uses as its JSON library here
+target_link_libraries(matchday_security PRIVATE ${MATCHDAY_SODIUM} jwt-cpp::jwt-cpp Drogon::Drogon)
+# Same as the vcpkg build of jwt-cpp: no bundled picojson
+target_compile_definitions(matchday_security PRIVATE JWT_DISABLE_PICOJSON)
 
 # --- Library: everything behind main() — controllers, services, repositories.
 # A library (not part of the executable) so the integration tests can link the SAME code.
 add_library(matchday_app STATIC
     src/app/Application.cpp
+    src/api/AuthController.cpp
     src/api/HealthController.cpp
     src/api/ClubController.cpp
     src/api/SeasonController.cpp
@@ -80,6 +86,7 @@ add_library(matchday_app STATIC
     src/repository/SeasonRepository.cpp
     src/repository/SimulationRepository.cpp
     src/repository/UserRepository.cpp
+    src/service/AuthService.cpp
     src/service/SeasonService.cpp
     src/service/SimulationService.cpp)
 matchday_configure_target(matchday_app)

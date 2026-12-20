@@ -2,7 +2,9 @@
 
 #include <cstddef>
 #include <cstdlib>
+#include <optional>
 #include <span>
+#include <stdexcept>
 
 #include "app/Application.hpp"
 
@@ -19,7 +21,22 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    const matchday::app::Application application(matchday::app::Application::connect(databaseUrl));
+    // The signing secret also comes from the environment: whoever has it can
+    // create valid tokens for any user
+    const char* jwtSecret = std::getenv("MATCHDAY_JWT_SECRET");
+    if (jwtSecret == nullptr) {
+        LOG_FATAL << "MATCHDAY_JWT_SECRET is not set (generate one: openssl rand -base64 48)";
+        return EXIT_FAILURE;
+    }
+
+    std::optional<matchday::app::Application> application;
+    try {
+        application.emplace(matchday::app::Application::connect(databaseUrl),
+                            matchday::app::SecurityConfig{.jwtSecret = jwtSecret});
+    } catch (const std::invalid_argument& error) {
+        LOG_FATAL << error.what();  // e.g. secret too short — refuse to start
+        return EXIT_FAILURE;
+    }
 
     LOG_INFO << "Matchday backend " << MATCHDAY_VERSION << " starting";
     drogon::app().run();
