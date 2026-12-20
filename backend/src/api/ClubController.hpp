@@ -18,7 +18,8 @@ public:
     METHOD_LIST_BEGIN
     ADD_METHOD_TO(ClubController::list, "/api/v1/clubs", drogon::Get);
     ADD_METHOD_TO(ClubController::get, "/api/v1/clubs/{id}", drogon::Get);
-    ADD_METHOD_TO(ClubController::create, "/api/v1/clubs", drogon::Post);
+    ADD_METHOD_TO(ClubController::create, "/api/v1/clubs", drogon::Post,
+                  "matchday::api::AdminFilter");
     METHOD_LIST_END
 
     // Coroutine handlers: parameters by value, the response is co_returned.

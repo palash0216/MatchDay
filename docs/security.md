@@ -29,13 +29,13 @@ Decisions and alternatives: [ADR 0002](adr/0002-authentication.md).
 |---|---|---|---|
 | **S**poofing | guessing / stuffing passwords | Argon2id, rate limit on login | hashing ✅ · rate limit → #66 |
 | **S**poofing | forged token (`alg: none`, other secret) | signature + algorithm + issuer check | ✅ (#63) |
-| **T**ampering | changing roles inside a token | signature ✅ (#63); roles re-read from DB → #64 | partly |
+| **T**ampering | changing roles inside a token | signature ✅ (#63); roles re-read from DB ✅ (#64) | ✅ |
 | **R**epudiation | "I did not change that result" | log who did what (user id) | partly (logs); audit table later |
 | **I**nformation disclosure | password recovery from a DB dump | Argon2id, random salt per password | ✅ |
 | **I**nformation disclosure | user enumeration via login | same answer + same timing for unknown emails | → #66 |
 | **I**nformation disclosure | secrets in Git / logs | `.env` git-ignored, never log passwords/tokens | ✅ / → #66 |
 | **D**enial of service | expensive hashes as a weapon | rate limit, max password length 256 | length ✅ · rate limit → #66 |
-| **E**levation of privilege | PLAYER calls ADMIN endpoints | role check per endpoint, access matrix test | → #64, #67 |
+| **E**levation of privilege | PLAYER calls ADMIN endpoints | role check per endpoint ✅ (#64), access matrix test → #67 | partly |
 | **E**levation of privilege | "first sign-up becomes admin" | no self-registration; admin created by CLI | ✅ |
 
 ## Passwords
@@ -58,6 +58,25 @@ Decisions and alternatives: [ADR 0002](adr/0002-authentication.md).
   so it never contains secrets.
 - Login responses carry `Cache-Control: no-store`.
 - Wrong password and unknown email give the identical 401 response.
+
+## Authorization
+
+- Drogon filters run before the controller: `AuthenticatedFilter` (any logged-in
+  user) and `AdminFilter` (role ADMIN), attached per route in `ADD_METHOD_TO`.
+- No / malformed `Authorization` header → **401** with `WWW-Authenticate: Bearer realm="matchday"`.
+- Invalid, expired or forged token, or the user was deleted → **401** with `error="invalid_token"`.
+- Valid user without the required role → **403**.
+- Roles are **re-read from the database** on every protected request; the roles
+  inside the token are informational only. Removing or granting a role works on
+  the next request, without waiting for the token to expire.
+- Read endpoints stay public; a broken token on them is ignored.
+
+| Endpoint | Access |
+|---|---|
+| `GET` clubs, standings, matches, top scorers, simulations/latest, health | public |
+| `POST /auth/login` | public |
+| `GET /me` | any logged-in user |
+| `POST /clubs`, `POST /seasons/{id}/fixtures`, `POST /seasons/{id}/simulations` | ADMIN |
 
 ## Creating the first administrator
 

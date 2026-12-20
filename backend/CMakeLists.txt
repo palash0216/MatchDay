@@ -78,7 +78,9 @@ target_compile_definitions(matchday_security PRIVATE JWT_DISABLE_PICOJSON)
 add_library(matchday_app STATIC
     src/app/Application.cpp
     src/api/AuthController.cpp
+    src/api/Authenticator.cpp
     src/api/HealthController.cpp
+    src/api/MeController.cpp
     src/api/ClubController.cpp
     src/api/SeasonController.cpp
     src/api/SimulationController.cpp

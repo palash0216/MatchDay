@@ -3,6 +3,7 @@
 #include <drogon/orm/DbClient.h>
 #include <drogon/utils/coroutine.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -28,6 +29,18 @@ struct UserCredentials {
     std::vector<security::Role> roles;
 };
 
+// Public profile: what the user may see about themselves (no password hash)
+struct UserProfile {
+    std::int64_t id = 0;
+    std::string email;
+    std::string displayName;
+    std::vector<security::Role> roles;
+
+    [[nodiscard]] bool hasRole(security::Role role) const {
+        return std::ranges::find(roles, role) != roles.end();
+    }
+};
+
 class UserRepository {
 public:
     explicit UserRepository(drogon::orm::DbClientPtr db);
@@ -40,6 +53,9 @@ public:
     [[nodiscard]] drogon::Task<std::optional<UserCredentials>> findByEmail(std::string email) const;
 
     [[nodiscard]] drogon::Task<std::vector<security::Role>> findRoles(std::int64_t userId) const;
+
+    // Profile with the CURRENT roles; std::nullopt if the user no longer exists
+    [[nodiscard]] drogon::Task<std::optional<UserProfile>> findById(std::int64_t userId) const;
 
 private:
     drogon::orm::DbClientPtr db_;

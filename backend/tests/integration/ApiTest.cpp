@@ -43,7 +43,7 @@ TEST_F(ApiTest, CreateClubReturns201WithLocation) {
     body["name"] = "FC Carl Zeiss Jena";
     body["city"] = "Jena";
 
-    const auto response = api().postJson("/api/v1/clubs", body);
+    const auto response = api().postJson("/api/v1/clubs", body, asAdmin());
 
     ASSERT_EQ(response.status, 201) << response.body;
     const auto id = response.json["id"].asInt64();
@@ -61,7 +61,7 @@ TEST_F(ApiTest, ClubWithoutCityHasNullCity) {
     Json::Value body;
     body["name"] = "FC Irgendwo";
 
-    const auto response = api().postJson("/api/v1/clubs", body);
+    const auto response = api().postJson("/api/v1/clubs", body, asAdmin());
 
     ASSERT_EQ(response.status, 201);
     EXPECT_TRUE(response.json["city"].isNull());
@@ -70,16 +70,16 @@ TEST_F(ApiTest, ClubWithoutCityHasNullCity) {
 TEST_F(ApiTest, DuplicateClubNameIs409) {
     Json::Value body;
     body["name"] = "SV Doppelt";
-    ASSERT_EQ(api().postJson("/api/v1/clubs", body).status, 201);
+    ASSERT_EQ(api().postJson("/api/v1/clubs", body, asAdmin()).status, 201);
 
-    expectProblem(api().postJson("/api/v1/clubs", body), 409);
+    expectProblem(api().postJson("/api/v1/clubs", body, asAdmin()), 409);
 }
 
 TEST_F(ApiTest, InvalidClubBodiesAre400) {
-    expectProblem(api().post("/api/v1/clubs", "not json"), 400);
-    expectProblem(api().post("/api/v1/clubs", R"({"name": ""})"), 400);
-    expectProblem(api().post("/api/v1/clubs", R"({"name": 42})"), 400);
-    expectProblem(api().post("/api/v1/clubs", R"({"city": "Weimar"})"), 400);
+    expectProblem(api().post("/api/v1/clubs", "not json", asAdmin()), 400);
+    expectProblem(api().post("/api/v1/clubs", R"({"name": ""})", asAdmin()), 400);
+    expectProblem(api().post("/api/v1/clubs", R"({"name": 42})", asAdmin()), 400);
+    expectProblem(api().post("/api/v1/clubs", R"({"city": "Weimar"})", asAdmin()), 400);
 }
 
 TEST_F(ApiTest, ClubIdMustBeValidAndExist) {
@@ -108,7 +108,7 @@ TEST_F(ApiTest, GenerateFixturesReturnsSummary) {
     body["firstKickoff"] = "2026-08-08T15:00:00+02:00";
     body["daysBetweenMatchdays"] = 7;
 
-    const auto response = api().postJson(seasonPath(season.seasonId, "/fixtures"), body);
+    const auto response = api().postJson(seasonPath(season.seasonId, "/fixtures"), body, asAdmin());
 
     ASSERT_EQ(response.status, 201) << response.body;
     EXPECT_EQ(response.json["matchesCreated"].asInt(), 30);  // 6 * 5
@@ -121,7 +121,7 @@ TEST_F(ApiTest, GenerateFixturesTwiceIs409) {
     Json::Value body;
     body["firstKickoff"] = "2026-08-08T15:00:00+02:00";
 
-    expectProblem(api().postJson(seasonPath(season.seasonId, "/fixtures"), body), 409);
+    expectProblem(api().postJson(seasonPath(season.seasonId, "/fixtures"), body, asAdmin()), 409);
 }
 
 TEST_F(ApiTest, GenerateFixturesErrors) {
@@ -129,15 +129,16 @@ TEST_F(ApiTest, GenerateFixturesErrors) {
     Json::Value body;
     body["firstKickoff"] = "2026-08-08T15:00:00+02:00";
 
-    expectProblem(api().postJson(seasonPath(999999, "/fixtures"), body), 404);
-    expectProblem(api().postJson(seasonPath(single.seasonId, "/fixtures"), body), 422);
-    expectProblem(api().post(seasonPath(single.seasonId, "/fixtures"), R"({})"), 400);
-    expectProblem(
-        api().post(seasonPath(single.seasonId, "/fixtures"), R"({"firstKickoff": "tomorrow"})"),
-        400);
+    expectProblem(api().postJson(seasonPath(999999, "/fixtures"), body, asAdmin()), 404);
+    expectProblem(api().postJson(seasonPath(single.seasonId, "/fixtures"), body, asAdmin()), 422);
+    expectProblem(api().post(seasonPath(single.seasonId, "/fixtures"), R"({})", asAdmin()), 400);
+    expectProblem(api().post(seasonPath(single.seasonId, "/fixtures"),
+                             R"({"firstKickoff": "tomorrow"})", asAdmin()),
+                  400);
     expectProblem(api().post(seasonPath(single.seasonId, "/fixtures"),
                              R"({"firstKickoff": "2026-08-08T15:00:00+02:00",
-                                 "daysBetweenMatchdays": 0})"),
+                                 "daysBetweenMatchdays": 0})",
+                             asAdmin()),
                   400);
 }
 
@@ -214,8 +215,8 @@ TEST_F(ApiTest, TopScorersAreRanked) {
 TEST_F(ApiTest, SimulationReturnsConsistentProbabilities) {
     const auto season = playedSeason(4);
 
-    const auto response =
-        api().post(seasonPath(season.seasonId, "/simulations"), R"({"iterations": 2000})");
+    const auto response = api().post(seasonPath(season.seasonId, "/simulations"),
+                                     R"({"iterations": 2000})", asAdmin());
 
     ASSERT_EQ(response.status, 201) << response.body;
     EXPECT_EQ(response.location, seasonPath(season.seasonId, "/simulations/latest"));
@@ -242,8 +243,8 @@ TEST_F(ApiTest, SameSeedGivesTheSameForecast) {
     const auto season = playedSeason(4);
     const std::string body = R"({"iterations": 2000, "seed": 42})";
 
-    const auto first = api().post(seasonPath(season.seasonId, "/simulations"), body);
-    const auto second = api().post(seasonPath(season.seasonId, "/simulations"), body);
+    const auto first = api().post(seasonPath(season.seasonId, "/simulations"), body, asAdmin());
+    const auto second = api().post(seasonPath(season.seasonId, "/simulations"), body, asAdmin());
 
     ASSERT_EQ(first.status, 201);
     ASSERT_EQ(second.status, 201);
@@ -256,9 +257,9 @@ TEST_F(ApiTest, LatestSimulationIsTheMostRecentRun) {
     expectProblem(api().get(seasonPath(season.seasonId, "/simulations/latest")), 404);
 
     (void)api().post(seasonPath(season.seasonId, "/simulations"),
-                     R"({"seed": 1, "iterations": 1000})");
+                     R"({"seed": 1, "iterations": 1000})", asAdmin());
     const auto newest = api().post(seasonPath(season.seasonId, "/simulations"),
-                                   R"({"seed": 2, "iterations": 1000})");
+                                   R"({"seed": 2, "iterations": 1000})", asAdmin());
 
     const auto latest = api().get(seasonPath(season.seasonId, "/simulations/latest"));
     ASSERT_EQ(latest.status, 200);
@@ -272,13 +273,14 @@ TEST_F(ApiTest, SimulationErrors) {
     const auto played = playedSeason(2);
     const auto path = seasonPath(played.seasonId, "/simulations");
 
-    expectProblem(api().post(seasonPath(999999, "/simulations"), "{}"), 404);
-    expectProblem(api().post(seasonPath(noFixtures.seasonId, "/simulations"), "{}"), 422);
-    expectProblem(api().post(path, R"({"iterations": 5})"), 400);
-    expectProblem(api().post(path, R"({"iterations": 2000000})"), 400);
-    expectProblem(api().post(path, R"({"seed": -1})"), 400);
-    expectProblem(api().post(path, R"({"seed": "abc"})"), 400);
-    expectProblem(api().post(path, "not json"), 400);
+    expectProblem(api().post(seasonPath(999999, "/simulations"), "{}", asAdmin()), 404);
+    expectProblem(api().post(seasonPath(noFixtures.seasonId, "/simulations"), "{}", asAdmin()),
+                  422);
+    expectProblem(api().post(path, R"({"iterations": 5})", asAdmin()), 400);
+    expectProblem(api().post(path, R"({"iterations": 2000000})", asAdmin()), 400);
+    expectProblem(api().post(path, R"({"seed": -1})", asAdmin()), 400);
+    expectProblem(api().post(path, R"({"seed": "abc"})", asAdmin()), 400);
+    expectProblem(api().post(path, "not json", asAdmin()), 400);
     expectProblem(api().get(seasonPath(999999, "/simulations/latest")), 404);
 }
 
