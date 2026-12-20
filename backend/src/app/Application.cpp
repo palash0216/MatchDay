@@ -10,8 +10,11 @@
 #include <utility>
 
 #include "api/AuthController.hpp"
+#include "api/AuthFilters.hpp"
+#include "api/Authenticator.hpp"
 #include "api/ClubController.hpp"
 #include "api/HealthController.hpp"
+#include "api/MeController.hpp"
 #include "api/Problem.hpp"
 #include "api/SeasonController.hpp"
 #include "api/SimulationController.hpp"
@@ -59,7 +62,13 @@ Application::Application(const drogon::orm::DbClientPtr& db, const SecurityConfi
     const auto users = std::make_shared<repository::UserRepository>(db);
     const auto auth = std::make_shared<service::AuthService>(users, hasher, tokens);
 
+    // Filters (middleware): must be registered before the routes that name them run
+    const auto authenticator = std::make_shared<const api::Authenticator>(tokens, users);
+    drogon::app().registerFilter(std::make_shared<api::AuthenticatedFilter>(authenticator));
+    drogon::app().registerFilter(std::make_shared<api::AdminFilter>(authenticator));
+
     drogon::app().registerController(std::make_shared<api::HealthController>(db));
+    drogon::app().registerController(std::make_shared<api::MeController>());
     drogon::app().registerController(std::make_shared<api::AuthController>(auth));
     drogon::app().registerController(std::make_shared<api::ClubController>(clubs));
     drogon::app().registerController(std::make_shared<api::SeasonController>(seasons));

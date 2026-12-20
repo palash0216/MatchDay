@@ -122,7 +122,10 @@ void TestServer::stop() {
     serverThread_.join();
 }
 
-ApiResponse TestServer::execute(const drogon::HttpRequestPtr& request) const {
+ApiResponse TestServer::execute(const drogon::HttpRequestPtr& request, const Bearer& auth) const {
+    if (!auth.token.empty()) {
+        request->addHeader("Authorization", "Bearer " + auth.token);
+    }
     // Synchronous send: fine here, the test thread is not one of Drogon's loops
     constexpr double kTimeoutSeconds = 30.0;
     const auto [result, response] = client_->sendRequest(request, kTimeoutSeconds);
@@ -135,6 +138,7 @@ ApiResponse TestServer::execute(const drogon::HttpRequestPtr& request) const {
     api.contentType = response->getHeader("content-type");
     api.location = response->getHeader("location");
     api.cacheControl = response->getHeader("cache-control");
+    api.wwwAuthenticate = response->getHeader("www-authenticate");
     api.body = std::string(response->body());
     if (const auto json = response->getJsonObject()) {
         api.json = *json;
@@ -150,11 +154,12 @@ ApiResponse TestServer::execute(const drogon::HttpRequestPtr& request) const {
     return api;
 }
 
-ApiResponse TestServer::get(const std::string& path) const {
-    return send(drogon::Get, path);
+ApiResponse TestServer::get(const std::string& path, const Bearer& auth) const {
+    return send(drogon::Get, path, auth);
 }
 
-ApiResponse TestServer::send(drogon::HttpMethod method, const std::string& path) const {
+ApiResponse TestServer::send(drogon::HttpMethod method, const std::string& path,
+                             const Bearer& auth) const {
     auto request = drogon::HttpRequest::newHttpRequest();
     request->setMethod(method);
     request->setPath(path.substr(0, path.find('?')));
@@ -171,12 +176,13 @@ ApiResponse TestServer::send(drogon::HttpMethod method, const std::string& path)
             start = end + 1;
         }
     }
-    return execute(request);
+    return execute(request, auth);
 }
 
 // post(path, body) is the order every HTTP client uses; a struct would only add noise
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-ApiResponse TestServer::post(const std::string& path, const std::string& body) const {
+ApiResponse TestServer::post(const std::string& path, const std::string& body,
+                             const Bearer& auth) const {
     auto request = drogon::HttpRequest::newHttpRequest();
     request->setMethod(drogon::Post);
     request->setPath(path);
@@ -184,13 +190,14 @@ ApiResponse TestServer::post(const std::string& path, const std::string& body) c
     // Not addHeader("Content-Type"): Drogon manages that header itself and would send
     // its own default (text/plain) — the server would then not parse the body as JSON
     request->setContentTypeCode(drogon::CT_APPLICATION_JSON);
-    return execute(request);
+    return execute(request, auth);
 }
 
-ApiResponse TestServer::postJson(const std::string& path, const Json::Value& body) const {
+ApiResponse TestServer::postJson(const std::string& path, const Json::Value& body,
+                                 const Bearer& auth) const {
     Json::StreamWriterBuilder writer;
     writer["indentation"] = "";
-    return post(path, Json::writeString(writer, body));
+    return post(path, Json::writeString(writer, body), auth);
 }
 
 }  // namespace matchday::testing

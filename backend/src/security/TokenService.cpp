@@ -22,10 +22,12 @@ TokenService::TokenService(std::string secret, std::chrono::seconds lifetime)
 }
 
 IssuedToken TokenService::issue(std::int64_t userId, const std::vector<Role>& roles) const {
-    std::vector<std::string> roleNames;
-    roleNames.reserve(roles.size());
+    // Built as a jsoncpp array explicitly: an EMPTY list made from iterators becomes
+    // jsoncpp's null value, not [] — and then a user without roles could not log in
+    // (found by AuthorizationApiTest.UserWithoutRolesIs403)
+    Json::Value roleNames(Json::arrayValue);
     for (const auto role : roles) {
-        roleNames.emplace_back(toString(role));
+        roleNames.append(std::string(toString(role)));
     }
     const auto now = std::chrono::system_clock::now();
 
@@ -35,7 +37,7 @@ IssuedToken TokenService::issue(std::int64_t userId, const std::vector<Role>& ro
                      .set_subject(std::to_string(userId))
                      .set_issued_at(now)
                      .set_expires_at(now + lifetime_)
-                     .set_payload_claim("roles", jwt::claim(roleNames.begin(), roleNames.end()))
+                     .set_payload_claim("roles", jwt::claim(roleNames))
                      .sign(jwt::algorithm::hs256{secret_});
     return {.token = std::move(token), .expiresIn = lifetime_};
 }
@@ -64,7 +66,10 @@ std::optional<TokenClaims> TokenService::verify(std::string_view token) const {
             return std::nullopt;
         }
 
-        if (decoded.has_payload_claim("roles")) {
+        // Roles in the token are informational (authorization re-reads them from the
+        // database), so a missing or non-list "roles" claim just means "no roles"
+        if (decoded.has_payload_claim("roles") &&
+            decoded.get_payload_claim("roles").get_type() == jwt::json::type::array) {
             for (const auto& value : decoded.get_payload_claim("roles").as_array()) {
                 if (const auto role = parseRole(value.asString())) {
                     claims.roles.push_back(*role);

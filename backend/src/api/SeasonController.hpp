@@ -14,8 +14,8 @@ public:
     explicit SeasonController(std::shared_ptr<service::SeasonService> seasons);
 
     METHOD_LIST_BEGIN
-    ADD_METHOD_TO(SeasonController::generateFixtures, "/api/v1/seasons/{id}/fixtures",
-                  drogon::Post);
+    ADD_METHOD_TO(SeasonController::generateFixtures, "/api/v1/seasons/{id}/fixtures", drogon::Post,
+                  "matchday::api::AdminFilter");
     ADD_METHOD_TO(SeasonController::standings, "/api/v1/seasons/{id}/standings", drogon::Get);
     ADD_METHOD_TO(SeasonController::matches, "/api/v1/seasons/{id}/matches", drogon::Get);
     ADD_METHOD_TO(SeasonController::topScorers, "/api/v1/seasons/{id}/top-scorers", drogon::Get);

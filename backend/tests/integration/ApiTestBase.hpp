@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -46,6 +47,23 @@ protected:
         return id;
     }
 
+    // Logs in a user with the given roles and returns their token
+    Bearer tokenFor(const std::string& email, const std::vector<security::Role>& roles) {
+        const std::string password = "password-for-" + email;
+        createUser(email, password, roles);
+        const auto response = login(email, password);
+        EXPECT_EQ(response.status, 200) << response.body;
+        return Bearer{response.json["accessToken"].asString()};
+    }
+
+    // An ADMIN token, created once per test (tables are emptied between tests)
+    const Bearer& asAdmin() {
+        if (!admin_) {
+            admin_ = tokenFor("admin@test.example", {security::Role::Admin});
+        }
+        return *admin_;
+    }
+
     // POST /auth/login; returns the response (token in json["accessToken"])
     static ApiResponse login(const std::string& email, const std::string& password) {
         Json::Value body;
@@ -72,7 +90,8 @@ protected:
         const auto season = data().season({.teams = teams});
         Json::Value body;
         body["firstKickoff"] = "2026-08-08T15:00:00+02:00";
-        const auto created = api().postJson(seasonPath(season.seasonId, "/fixtures"), body);
+        const auto created =
+            api().postJson(seasonPath(season.seasonId, "/fixtures"), body, asAdmin());
         EXPECT_EQ(created.status, 201) << created.body;
         // Play matchday 1: home team always wins 2:1
         db()->execSqlSync(
@@ -81,6 +100,9 @@ protected:
             season.seasonId);
         return season;
     }
+
+private:
+    std::optional<Bearer> admin_;
 };
 
 }  // namespace matchday::testing

@@ -54,6 +54,17 @@ TEST(TokenService, IssuedTokenVerifiesWithUserAndRoles) {
     EXPECT_GT(claims->expiresAt, std::chrono::system_clock::now() + 59min);
 }
 
+// Regression: an empty role list used to become JSON null -> token rejected
+TEST(TokenService, TokenWithoutRolesVerifies) {
+    const TokenService tokens(kSecret);
+
+    const auto claims = tokens.verify(tokens.issue(9, {}).token);
+
+    ASSERT_TRUE(claims.has_value());
+    EXPECT_EQ(claims->userId, 9);
+    EXPECT_TRUE(claims->roles.empty());
+}
+
 TEST(TokenService, TokenHasThreePartsAndDoesNotContainTheSecret) {
     const TokenService tokens(kSecret);
     const auto token = tokens.issue(1, {}).token;

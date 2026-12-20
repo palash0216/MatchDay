@@ -14,7 +14,8 @@ public:
     explicit SimulationController(std::shared_ptr<service::SimulationService> simulations);
 
     METHOD_LIST_BEGIN
-    ADD_METHOD_TO(SimulationController::start, "/api/v1/seasons/{id}/simulations", drogon::Post);
+    ADD_METHOD_TO(SimulationController::start, "/api/v1/seasons/{id}/simulations", drogon::Post,
+                  "matchday::api::AdminFilter");
     ADD_METHOD_TO(SimulationController::latest, "/api/v1/seasons/{id}/simulations/latest",
                   drogon::Get);
     METHOD_LIST_END
