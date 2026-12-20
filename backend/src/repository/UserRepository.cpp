@@ -79,4 +79,15 @@ drogon::Task<std::optional<UserProfile>> UserRepository::findById(std::int64_t u
     co_return profile;
 }
 
+drogon::Task<> UserRepository::grantRole(std::int64_t userId, security::Role role) const {
+    co_await db_->execSqlCoro(
+        "INSERT INTO user_role (user_id, role) VALUES ($1, $2) ON CONFLICT DO NOTHING", userId,
+        std::string(security::toString(role)));
+}
+
+drogon::Task<> UserRepository::revokeRole(std::int64_t userId, security::Role role) const {
+    co_await db_->execSqlCoro("DELETE FROM user_role WHERE user_id = $1 AND role = $2", userId,
+                              std::string(security::toString(role)));
+}
+
 }  // namespace matchday::repository

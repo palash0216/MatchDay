@@ -13,11 +13,13 @@
 #include "api/AuthFilters.hpp"
 #include "api/Authenticator.hpp"
 #include "api/ClubController.hpp"
+#include "api/ErrorMapping.hpp"
 #include "api/HealthController.hpp"
 #include "api/MeController.hpp"
 #include "api/Problem.hpp"
 #include "api/SeasonController.hpp"
 #include "api/SimulationController.hpp"
+#include "api/UserController.hpp"
 #include "repository/ClubRepository.hpp"
 #include "repository/SeasonRepository.hpp"
 #include "repository/SimulationRepository.hpp"
@@ -27,6 +29,7 @@
 #include "service/SeasonService.hpp"
 #include "service/ServiceErrors.hpp"
 #include "service/SimulationService.hpp"
+#include "service/UserService.hpp"
 
 namespace matchday::app {
 
@@ -69,6 +72,8 @@ Application::Application(const drogon::orm::DbClientPtr& db, const SecurityConfi
 
     drogon::app().registerController(std::make_shared<api::HealthController>(db));
     drogon::app().registerController(std::make_shared<api::MeController>());
+    drogon::app().registerController(
+        std::make_shared<api::UserController>(std::make_shared<service::UserService>(users)));
     drogon::app().registerController(std::make_shared<api::AuthController>(auth));
     drogon::app().registerController(std::make_shared<api::ClubController>(clubs));
     drogon::app().registerController(std::make_shared<api::SeasonController>(seasons));
@@ -100,43 +105,11 @@ Application::Application(const drogon::orm::DbClientPtr& db, const SecurityConfi
     drogon::app().setExceptionHandler(
         [](const std::exception& e, const drogon::HttpRequestPtr& req,
            std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
-            using namespace matchday::service;
-            // Errors the services report on purpose: their messages are safe to show
-            if (dynamic_cast<const NotFoundError*>(&e) != nullptr) {
-                callback(api::makeProblem({.status = drogon::k404NotFound,
-                                           .type = "not-found",
-                                           .title = "Not found",
-                                           .detail = e.what()}));
-                return;
+            const auto mapped = api::mapException(e);
+            if (mapped.unexpected) {
+                LOG_ERROR << "Unhandled exception in " << req->path() << ": " << e.what();
             }
-            if (dynamic_cast<const ConflictError*>(&e) != nullptr) {
-                callback(api::makeProblem({.status = drogon::k409Conflict,
-                                           .type = "conflict",
-                                           .title = "Conflict",
-                                           .detail = e.what()}));
-                return;
-            }
-            if (dynamic_cast<const UnprocessableError*>(&e) != nullptr) {
-                callback(api::makeProblem({.status = drogon::k422UnprocessableEntity,
-                                           .type = "unprocessable",
-                                           .title = "Request cannot be processed",
-                                           .detail = e.what()}));
-                return;
-            }
-
-            // Everything else is unexpected: log the details, show a generic message
-            LOG_ERROR << "Unhandled exception in " << req->path() << ": " << e.what();
-            if (dynamic_cast<const drogon::orm::DrogonDbException*>(&e) != nullptr) {
-                callback(api::makeProblem({.status = drogon::k503ServiceUnavailable,
-                                           .type = "database-unavailable",
-                                           .title = "Database unavailable",
-                                           .detail = "Please try again in a moment."}));
-                return;
-            }
-            callback(api::makeProblem({.status = drogon::k500InternalServerError,
-                                       .type = "internal-error",
-                                       .title = "Internal server error",
-                                       .detail = "An unexpected error occurred."}));
+            callback(api::makeProblem(mapped.problem));
         });
 }
 

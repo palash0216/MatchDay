@@ -30,7 +30,7 @@ Decisions and alternatives: [ADR 0002](adr/0002-authentication.md).
 | **S**poofing | guessing / stuffing passwords | Argon2id, rate limit on login | hashing ✅ · rate limit → #66 |
 | **S**poofing | forged token (`alg: none`, other secret) | signature + algorithm + issuer check | ✅ (#63) |
 | **T**ampering | changing roles inside a token | signature ✅ (#63); roles re-read from DB ✅ (#64) | ✅ |
-| **R**epudiation | "I did not change that result" | log who did what (user id) | partly (logs); audit table later |
+| **R**epudiation | "I did not change that result" | audit log lines for role changes (user id) ✅ (#65) | partly; audit table later |
 | **I**nformation disclosure | password recovery from a DB dump | Argon2id, random salt per password | ✅ |
 | **I**nformation disclosure | user enumeration via login | same answer + same timing for unknown emails | → #66 |
 | **I**nformation disclosure | secrets in Git / logs | `.env` git-ignored, never log passwords/tokens | ✅ / → #66 |
@@ -77,6 +77,25 @@ Decisions and alternatives: [ADR 0002](adr/0002-authentication.md).
 | `POST /auth/login` | public |
 | `GET /me` | any logged-in user |
 | `POST /clubs`, `POST /seasons/{id}/fixtures`, `POST /seasons/{id}/simulations` | ADMIN |
+| `PUT` / `DELETE /users/{userId}/roles/{role}` | ADMIN |
+
+## Role management
+
+- `PUT /users/{id}/roles/{role}` grants, `DELETE` revokes; both answer **204** and
+  are idempotent (repeating them changes nothing).
+- Unknown user **404**, unknown role or bad id **400**.
+- An administrator cannot remove their **own** ADMIN role (**409**), so nobody can
+  lock themselves — and possibly everyone — out.
+- Every change is logged: `Audit: user 1 granted ADMIN to user 7`.
+  (A real audit table is a known limit.)
+
+## Error responses and the database
+
+- Database **unreachable** (lost connection, timeout) → **503** "try again".
+- Constraint violation with SQLSTATE 23xxx → **409** with a generic message
+  (no table or column names). Drogon 1.8 reports some violations without
+  SQLSTATE; they become **500**.
+- Any other unexpected error → **500**; details only in the server log.
 
 ## Creating the first administrator
 
