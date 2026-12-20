@@ -2,6 +2,7 @@
 
 #include <string>
 #include <utility>
+#include <variant>
 
 #include "api/Problem.hpp"
 
@@ -22,9 +23,21 @@ drogon::Task<drogon::HttpResponsePtr> AuthController::login(drogon::HttpRequestP
                                          "'password'."});
     }
 
-    const auto token = co_await auth_->login(
-        {.email = (*json)["email"].asString(), .password = (*json)["password"].asString()});
-    if (!token) {
+    const auto result = co_await auth_->login({.email = (*json)["email"].asString(),
+                                               .password = (*json)["password"].asString(),
+                                               .clientIp = req->peerAddr().toIp()});
+
+    if (const auto* limited = std::get_if<service::TooManyAttempts>(&result)) {
+        auto response = makeProblem({.status = drogon::k429TooManyRequests,
+                                     .type = "too-many-attempts",
+                                     .title = "Too many login attempts",
+                                     .detail = "Too many failed logins. Try again later."});
+        // RFC 9110: seconds until a retry makes sense
+        response->addHeader("Retry-After", std::to_string(limited->retryAfter.count()));
+        co_return response;
+    }
+    const auto* token = std::get_if<security::IssuedToken>(&result);
+    if (token == nullptr) {
         // Same message for unknown email and wrong password (no user enumeration)
         co_return makeProblem({.status = drogon::k401Unauthorized,
                                .type = "invalid-credentials",

@@ -66,6 +66,7 @@ target_link_libraries(matchday_domain PUBLIC Threads::Threads)
 # --- Library: security building blocks (no HTTP, no database)
 add_library(matchday_security STATIC
     src/security/PasswordHasher.cpp
+    src/security/RateLimiter.cpp
     src/security/TokenService.cpp)
 matchday_configure_target(matchday_security)
 # Drogon::Drogon only for jsoncpp, which jwt-cpp uses as its JSON library here

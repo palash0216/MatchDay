@@ -27,14 +27,14 @@ Decisions and alternatives: [ADR 0002](adr/0002-authentication.md).
 
 | STRIDE | Threat | Countermeasure | Status |
 |---|---|---|---|
-| **S**poofing | guessing / stuffing passwords | Argon2id, rate limit on login | hashing ✅ · rate limit → #66 |
+| **S**poofing | guessing / stuffing / spraying passwords | Argon2id, login rate limits per account and per IP | ✅ (#62, #66) |
 | **S**poofing | forged token (`alg: none`, other secret) | signature + algorithm + issuer check | ✅ (#63) |
 | **T**ampering | changing roles inside a token | signature ✅ (#63); roles re-read from DB ✅ (#64) | ✅ |
 | **R**epudiation | "I did not change that result" | audit log lines for role changes (user id) ✅ (#65) | partly; audit table later |
 | **I**nformation disclosure | password recovery from a DB dump | Argon2id, random salt per password | ✅ |
-| **I**nformation disclosure | user enumeration via login | same answer + same timing for unknown emails | → #66 |
-| **I**nformation disclosure | secrets in Git / logs | `.env` git-ignored, never log passwords/tokens | ✅ / → #66 |
-| **D**enial of service | expensive hashes as a weapon | rate limit, max password length 256 | length ✅ · rate limit → #66 |
+| **I**nformation disclosure | user enumeration via login | same answer ✅ (#63) + same timing via dummy hash ✅ (#66) | ✅ |
+| **I**nformation disclosure | secrets in Git / logs | `.env` git-ignored; log capture test: no passwords/tokens/secret in logs | ✅ (#66) — one dev password leaked earlier, rotated |
+| **D**enial of service | expensive hashes / huge bodies as a weapon | rate limit checked before hashing, hashing off the I/O threads, max password 256, max body 64 KiB | ✅ (#66) |
 | **E**levation of privilege | PLAYER calls ADMIN endpoints | role check per endpoint ✅ (#64), access matrix test → #67 | partly |
 | **E**levation of privilege | "first sign-up becomes admin" | no self-registration; admin created by CLI | ✅ |
 
@@ -96,6 +96,27 @@ Decisions and alternatives: [ADR 0002](adr/0002-authentication.md).
   (no table or column names). Drogon 1.8 reports some violations without
   SQLSTATE; they become **500**.
 - Any other unexpected error → **500**; details only in the server log.
+
+## Hardening
+
+- **Login rate limits** (in memory, per server instance), on failed attempts only:
+  5 per minute per (IP, email) and 20 per minute per IP (against password
+  spraying). Then **429** with `Retry-After`. Checked *before* the database and
+  the hash, so a flood costs almost nothing. A successful login resets the
+  account counter. The email is lower-cased in the key.
+- **Timing:** an unknown email is verified against a dummy Argon2id hash, so it
+  takes as long as a wrong password (measured without it: 1 ms vs 68 ms).
+- **Hashing runs on its own thread** ("password-hashing"), never on an I/O thread.
+- **Security headers on every response:** `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
+  `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`.
+  No `Server` header. `Strict-Transport-Security` comes with HTTPS (Phase 13).
+- **Request bodies** over 64 KiB → **413**.
+- **Logs:** a test captures all server logs at trace level during login, `/me`
+  and a role change and checks that no password, token or signing secret appears.
+
+Limits: counters are per instance and reset on restart; behind a reverse proxy
+the client IP must come from a trusted `X-Forwarded-For` (Phase 12).
 
 ## Creating the first administrator
 

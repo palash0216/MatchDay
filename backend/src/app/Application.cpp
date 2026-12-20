@@ -45,13 +45,14 @@ drogon::orm::DbClientPtr Application::connect(const std::string& databaseUrl) {
 }
 
 Application::Application(const drogon::orm::DbClientPtr& db, const SecurityConfig& security)
-    : simulationThread_("simulation") {
+    : simulationThread_("simulation"), hashingThread_("password-hashing") {
     // First, so a bad secret stops everything before any thread starts
     const auto tokens = std::make_shared<const security::TokenService>(security.jwtSecret);
 
     // A dedicated thread for CPU-heavy work (simulations), so the I/O threads stay free.
     // Simulations queue up here one after another; each one uses all cores internally.
     simulationThread_.run();
+    hashingThread_.run();
 
     // Wiring (dependency injection): build the objects and connect them, bottom-up
     const auto clubs = std::make_shared<repository::ClubRepository>(db);
@@ -63,7 +64,8 @@ Application::Application(const drogon::orm::DbClientPtr& db, const SecurityConfi
 
     const auto hasher = std::make_shared<const security::PasswordHasher>(security.hashCost);
     const auto users = std::make_shared<repository::UserRepository>(db);
-    const auto auth = std::make_shared<service::AuthService>(users, hasher, tokens);
+    auth_ = std::make_shared<service::AuthService>(users, hasher, tokens, hashingThread_.getLoop(),
+                                                   security.loginLimits);
 
     // Filters (middleware): must be registered before the routes that name them run
     const auto authenticator = std::make_shared<const api::Authenticator>(tokens, users);
@@ -74,10 +76,25 @@ Application::Application(const drogon::orm::DbClientPtr& db, const SecurityConfi
     drogon::app().registerController(std::make_shared<api::MeController>());
     drogon::app().registerController(
         std::make_shared<api::UserController>(std::make_shared<service::UserService>(users)));
-    drogon::app().registerController(std::make_shared<api::AuthController>(auth));
+    drogon::app().registerController(std::make_shared<api::AuthController>(auth_));
     drogon::app().registerController(std::make_shared<api::ClubController>(clubs));
     drogon::app().registerController(std::make_shared<api::SeasonController>(seasons));
     drogon::app().registerController(std::make_shared<api::SimulationController>(simulations));
+
+    // --- Hardening (issue #66) ---------------------------------------------------
+    // Bodies above 64 KiB are refused (413) before any handler parses them
+    drogon::app().setClientMaxBodySize(kMaxRequestBodyBytes);
+    // Don't advertise "Server: drogon/1.9.x": version info helps attackers pick exploits
+    drogon::app().enableServerHeader(false);
+    // Security headers on EVERY response, including errors and 404s. For a JSON API:
+    // no MIME sniffing, never framed, no referrer, no active content at all.
+    drogon::app().registerPreSendingAdvice([](const drogon::HttpRequestPtr& /*req*/,
+                                              const drogon::HttpResponsePtr& resp) {
+        resp->addHeader("X-Content-Type-Options", "nosniff");
+        resp->addHeader("X-Frame-Options", "DENY");
+        resp->addHeader("Referrer-Policy", "no-referrer");
+        resp->addHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+    });
 
     // Errors Drogon produces itself, before any controller runs (unknown URL, wrong
     // HTTP method): Problem JSON too, instead of an HTML page. Found by the API tests.
@@ -111,6 +128,10 @@ Application::Application(const drogon::orm::DbClientPtr& db, const SecurityConfi
             }
             callback(api::makeProblem(mapped.problem));
         });
+}
+
+void Application::resetLoginRateLimits() const {
+    auth_->resetRateLimits();
 }
 
 }  // namespace matchday::app

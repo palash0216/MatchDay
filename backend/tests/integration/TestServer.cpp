@@ -109,6 +109,12 @@ TestServer::TestServer() {
     }
 }
 
+void TestServer::resetLoginRateLimits() const {
+    if (application_) {
+        application_->resetLoginRateLimits();
+    }
+}
+
 void TestServer::stop() {
     if (!serverThread_.joinable()) {
         return;
@@ -139,6 +145,10 @@ ApiResponse TestServer::execute(const drogon::HttpRequestPtr& request, const Bea
     api.location = response->getHeader("location");
     api.cacheControl = response->getHeader("cache-control");
     api.wwwAuthenticate = response->getHeader("www-authenticate");
+    api.retryAfter = response->getHeader("retry-after");
+    for (const auto& [name, value] : response->headers()) {
+        api.headers[name] = value;
+    }
     api.body = std::string(response->body());
     if (const auto json = response->getJsonObject()) {
         api.json = *json;

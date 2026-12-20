@@ -11,7 +11,8 @@ add_executable(matchday_tests
     domain/RandomTest.cpp
     domain/SeasonSimulatorTest.cpp
     security/PasswordHasherTest.cpp
-    security/TokenServiceTest.cpp)
+    security/TokenServiceTest.cpp
+    security/RateLimiterTest.cpp)
 matchday_configure_target(matchday_tests)
 target_link_libraries(matchday_tests PRIVATE
     matchday_db
@@ -43,7 +44,9 @@ add_executable(matchday_integration_tests
     integration/AuthApiTest.cpp
     integration/AuthorizationApiTest.cpp
     integration/RoleManagementApiTest.cpp
-    integration/ErrorMappingTest.cpp)
+    integration/ErrorMappingTest.cpp
+    integration/HardeningApiTest.cpp
+    integration/LoginTimingTest.cpp)
 matchday_configure_target(matchday_integration_tests)
 target_compile_definitions(matchday_integration_tests PRIVATE
     MATCHDAY_MIGRATIONS_DIR="${PROJECT_SOURCE_DIR}/db/migrations"

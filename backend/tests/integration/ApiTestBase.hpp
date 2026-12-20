@@ -25,6 +25,7 @@ protected:
         if (!TestServer::instance().available()) {
             GTEST_SKIP() << TestServer::instance().reason();
         }
+        TestServer::instance().resetLoginRateLimits();
     }
 
     static const TestServer& api() {
