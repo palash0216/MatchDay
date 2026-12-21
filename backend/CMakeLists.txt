@@ -45,6 +45,13 @@ function(matchday_configure_target target)
     endif()
 endfunction()
 
+# --- Library: importing external data (Phase 8) ----------------------------------
+add_library(matchday_importer STATIC
+    src/importer/RetryPolicy.cpp
+    src/importer/SafeHttpClient.cpp)
+matchday_configure_target(matchday_importer)
+target_link_libraries(matchday_importer PUBLIC Drogon::Drogon)
+
 # --- Library: database migrations (no HTTP; reused by tools and, later, tests)
 add_library(matchday_db STATIC
     src/db/Migrator.cpp)
