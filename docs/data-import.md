@@ -120,6 +120,53 @@ OpenLigaDB already has a live score; the next import takes the final state.
 
 Numbers must be JSON integers: `"72214"` (text) or `1.5` are not ids.
 
+## Writing to the database (#77)
+
+`importer::Importer` runs an import; `importer::ImportRepository` holds all its SQL.
+
+1. **`begin()`** inserts an `import_run` row (RUNNING). `ON CONFLICT DO NOTHING` on the
+   partial index "one RUNNING per source + league + season": no row back = already
+   running (`ImportAlreadyRunning`). A RUNNING row older than 30 minutes is first marked
+   FAILED ("interrupted"), so a crashed server cannot block imports forever.
+2. **Fetch** from the source, *outside* any transaction: database locks are never held
+   while waiting for the network.
+3. **Write** everything in ONE transaction:
+   - `pg_advisory_xact_lock`: imports write one at a time (see below)
+   - league → season → clubs/teams (+ `season_team`) → players → matches → goals,
+     each an upsert by `(external_source, external_id)`:
+     `INSERT … ON CONFLICT … DO UPDATE … WHERE (old) IS DISTINCT FROM (new) RETURNING id, (xmax = 0) AS inserted`
+     → counted as created / updated / unchanged
+   - goals of a match the source no longer lists are deleted (only imported ones, only
+     if the source's goal list for that match was accepted)
+   - **dry run**: everything is executed and counted, then rolled back
+4. **`finishRun()`**: SUCCEEDED/FAILED, counts, error (max 2000 bytes, cut at a UTF-8
+   character boundary), issues (max 1000 rows + one "… and N more").
+
+`complete()` never throws: every failure (network, invalid data, conflict, database)
+ends as FAILED with the error text, and nothing of the season is written.
+
+| Rule | Why |
+|---|---|
+| Hand-made rows (`external_source IS NULL`) are never changed or deleted | the ADR promise |
+| A club with the team's name is reused (also a hand-made one), otherwise created | clubs have no external id |
+| A hand-made team with the same club and name → that team and its matches are skipped (issue) | `UNIQUE(club_id, name)` would collide; we do not take over hand-made rows |
+| A league/season with the same name that is not this import's → import FAILED | same, but without them nothing makes sense |
+| `relegation_spots` is set on insert only | a local setting, not from the source |
+| Season dates = first/last kickoff day (UTC), status from the matches | OpenLigaDB has no season dates |
+| Players: OpenLigaDB name → `last_name`, `first_name` empty | one name string per player |
+| An import never deletes teams, players, matches or seasons | only goals the source withdrew |
+
+**Explicit rollback.** A Drogon transaction commits when its last owner goes away,
+also when our own code threw. A failed SQL statement rolls back by itself, but our
+exceptions do not: `apply()` calls `rollback()` for them. Without it, a half-written
+import would be committed (`OwnErrorMidwayRollsBackEverything` fails).
+
+**Why imports write one at a time.** `ON CONFLICT` only covers the index it names. Two
+imports creating the same league at the same moment collided on the *other* unique index
+(`league.name`) and one failed: `TwoSeasonsSharingTeamsCanBeImportedAtTheSameTime`
+failed about 1 run in 10. A transaction-level advisory lock serializes the write phase
+(seconds); fetching still runs in parallel.
+
 ## Recorded test data
 
 Real responses live in `backend/tests/data/openligadb/`. They are recorded once and

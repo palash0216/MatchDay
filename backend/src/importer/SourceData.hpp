@@ -36,6 +36,9 @@ struct ExternalMatch {
     std::optional<int> homeGoals;  // set exactly when finished
     std::optional<int> awayGoals;
     std::vector<ExternalGoal> goals;  // empty, or complete and adding up to the result
+    // false: the source's goal list was rejected (see issues). The importer then leaves
+    // stored goals alone instead of "syncing" them to an empty list.
+    bool goalsComplete = true;
 };
 
 // A record we did not take, and why. Becomes a row in import_issue.

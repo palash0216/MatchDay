@@ -45,6 +45,9 @@ incomplete, wrong, malformed, or the service can be down.
   records with their reason in `import_issue`.
 - At most one running import per source + league + season, enforced by a partial
   unique index in the database (holds across several server instances).
+- *Added in #77:* the write phase of all imports is serialized by a transaction-level
+  advisory lock. `ON CONFLICT` only covers the external-id index; concurrent imports
+  sharing a league or teams collided on `league.name` / `team (club_id, name)`.
 
 ### Alternatives considered
 
