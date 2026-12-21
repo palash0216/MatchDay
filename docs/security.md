@@ -111,8 +111,12 @@ Decisions and alternatives: [ADR 0002](adr/0002-authentication.md).
   `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`.
   No `Server` header. `Strict-Transport-Security` comes with HTTPS (Phase 13).
 - **Request bodies** over 64 KiB → **413**.
-- **Logs:** a test captures all server logs at trace level during login, `/me`
+- **Logs:** a test captures all server logs at DEBUG level during login, `/me`
   and a role change and checks that no password, token or signing secret appears.
+- **Never run below INFO outside local debugging.** At TRACE, Drogon 1.9 writes raw
+  request data to the log — including login bodies (passwords) and `Authorization`
+  headers (tokens). Found by the log test, which first ran at TRACE. The server logs
+  a warning at startup when the level is below INFO.
 
 Limits: counters are per instance and reset on restart; behind a reverse proxy
 the client IP must come from a trusted `X-Forwarded-For` (Phase 12).

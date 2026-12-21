@@ -47,7 +47,8 @@ add_executable(matchday_integration_tests
     integration/ErrorMappingTest.cpp
     integration/HardeningApiTest.cpp
     integration/LoginTimingTest.cpp
-    integration/AccessMatrixTest.cpp)
+    integration/AccessMatrixTest.cpp
+    integration/ExternalDataSchemaTest.cpp)
 matchday_configure_target(matchday_integration_tests)
 target_compile_definitions(matchday_integration_tests PRIVATE
     MATCHDAY_MIGRATIONS_DIR="${PROJECT_SOURCE_DIR}/db/migrations"
