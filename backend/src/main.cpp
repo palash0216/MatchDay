@@ -14,6 +14,14 @@ int main(int argc, char* argv[]) {
 
     drogon::app().loadConfigFile(configPath);
 
+    // Below INFO, Drogon logs raw request data — at TRACE (Drogon 1.9) including login
+    // bodies with passwords and Authorization headers with tokens. Allowed for local
+    // debugging only, never in a shared environment.
+    if (trantor::Logger::logLevel() < trantor::Logger::kInfo) {
+        LOG_WARN << "Log level is below INFO: request details, possibly including passwords "
+                    "and tokens, may be written to the log. Use only for local debugging.";
+    }
+
     // Secrets come from the environment, never from config.json (which is in Git)
     const char* databaseUrl = std::getenv("MATCHDAY_DATABASE_URL");
     if (databaseUrl == nullptr) {

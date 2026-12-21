@@ -108,11 +108,12 @@ TEST_F(MigratorIntegration, AppliesAllRealMigrationsToAnEmptySchema) {
 
     const auto report = migrate();
 
-    EXPECT_EQ(report.applied, 2);
+    EXPECT_EQ(report.applied, 3);
     EXPECT_EQ(report.skipped, 0);
-    EXPECT_EQ(appliedVersions(), (std::vector<int>{1, 2}));
+    EXPECT_EQ(appliedVersions(), (std::vector<int>{1, 2, 3}));
     EXPECT_TRUE(tableExists("match"));
     EXPECT_TRUE(tableExists("simulation_result"));
+    EXPECT_TRUE(tableExists("import_run"));
 }
 
 TEST_F(MigratorIntegration, SecondRunAppliesNothing) {
@@ -122,8 +123,8 @@ TEST_F(MigratorIntegration, SecondRunAppliesNothing) {
     const auto report = migrate();
 
     EXPECT_EQ(report.applied, 0);
-    EXPECT_EQ(report.skipped, 2);
-    EXPECT_EQ(appliedVersions(), (std::vector<int>{1, 2}));
+    EXPECT_EQ(report.skipped, 3);
+    EXPECT_EQ(appliedVersions(), (std::vector<int>{1, 2, 3}));
 }
 
 TEST_F(MigratorIntegration, OnlyNewMigrationIsAppliedOnTop) {

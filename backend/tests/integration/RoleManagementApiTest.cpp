@@ -21,10 +21,16 @@ protected:
     static ApiResponse revoke(std::int64_t userId, const std::string& role, const Bearer& auth) {
         return api().send(drogon::Delete, rolePath(userId, role), auth);
     }
+    // Fails the test (instead of reading a row that does not exist) if the user is
+    // missing. Drogon 1.8 silently returned garbage for result[0] on an empty result;
+    // 1.9 asserts — that is how this helper's bug was found.
     std::int64_t idOf(const std::string& email) {
-        return db()
-            ->execSqlSync("SELECT id FROM app_user WHERE email = $1", email)[0]["id"]
-            .as<std::int64_t>();
+        const auto rows = db()->execSqlSync("SELECT id FROM app_user WHERE email = $1", email);
+        if (rows.empty()) {
+            ADD_FAILURE() << "no user " << email << " — create it first";
+            return -1;
+        }
+        return rows[0]["id"].as<std::int64_t>();
     }
     long long roleRows(std::int64_t userId) {
         return count("SELECT count(*) FROM user_role WHERE user_id = " + std::to_string(userId));
@@ -99,6 +105,7 @@ TEST_F(RoleManagementApiTest, AdminMayRemoveTheirOwnOtherRoles) {
 // ---------------------------------------------------------------- who may do this
 
 TEST_F(RoleManagementApiTest, OnlyAdminsCanManageRoles) {
+    (void)asAdmin();  // the admin must exist: the coach tries to demote them below
     const auto coach = tokenFor("coach@example.org", {Role::Coach});
     const auto coachId = idOf("coach@example.org");
 
