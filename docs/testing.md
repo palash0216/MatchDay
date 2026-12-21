@@ -111,6 +111,15 @@ waits. All of this runs in the normal unit tests.
 ./build/debug/tests/matchday_live_tests
 ```
 
+## Parser tests with recorded data
+
+`tests/data/openligadb/` holds real OpenLigaDB responses. Contract tests check them
+field by field. Parameterized tests (`SkippedMatchTest`, `DroppedGoalsTest`) load the
+recording, break exactly one thing and check that exactly that record is skipped with
+the right reason. `SurvivesThousandsOfDamagedResponses` cuts and flips bytes of the
+real response 3000 times (fixed seed, reproducible): the parser must reject cleanly
+or return data that still obeys the database rules, never crash.
+
 ## Mutation checks
 
 A test that cannot fail is worthless. For every safety mechanism we removed the
@@ -129,6 +138,15 @@ fix once and confirmed that a test fails:
 | framework error handler (404/405) | `UnknownUrlIsProblemJson`, `WrongMethodIsProblemJson` |
 | partial unique index on running imports | `OnlyOneRunningImportPerLeagueAndSeason` |
 | new connection after a failed HTTP attempt | `TimesOutASlowServerAndRetries` |
+| strict JSON mode (duplicate keys, trailing data) | `RejectsResponsesThatAreUnusableAsAWhole` |
+| catching jsoncpp's exceptions | `RejectsResponsesThatAreUnusableAsAWhole` (jsoncpp throws on deep nesting instead of returning false) |
+| overlong UTF-8 check | `CleansNames` |
+| goals must add up to the result | `DroppedGoalsTest/LastGoalMissing` |
+| `scoringTeamId` cross-check | `DroppedGoalsTest/WrongTeamNamed` |
+| kickoff year range | `SkippedMatchTest/KickoffIn1990` |
+| pairing once per season | `SkippedMatchTest/PairingTwice` |
+| single leagueId per response | `RejectsResponsesThatAreUnusableAsAWhole` |
+| invalid team excludes its matches | `BadTeamIsSkippedAndSoAreItsMatches` |
 | `//` rule in the HTTP path check | `RejectsUnsafePathsWithoutSendingAnything` (only after adding `//localhost/admin`: `//evil.example` was already rejected for its `.`) |
 
 Two findings from this: the rollback test alone did not catch a missing `BEGIN`

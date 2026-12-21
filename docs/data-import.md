@@ -78,13 +78,47 @@ Base URL `https://api.openligadb.de` (fixed in configuration, never from user in
 The 4 MiB check protects everything after the client; the timeout bounds how much a
 hostile server could send. Acceptable because the host is fixed.
 
-## Validation rules (step 3, #76)
+## Validation rules (#76)
 
-A match is **skipped** (recorded in `import_issue`) if: ids missing or not positive,
-home team = away team, matchday < 1, kickoff missing or outside the season ± 1 year,
-negative or absurd goals (> 30), finished without a full-time result, a team not in
-the season. The **whole response is rejected** if it is not a JSON array or larger
-than the configured limit.
+Everything from OpenLigaDB is **untrusted input**. `importer::OpenLigaDbParser` checks
+it before anything reaches the database. Three levels:
+
+**The whole response is rejected** (`InvalidSourceData`, import fails, nothing written):
+- not valid JSON in strict mode: no comments, no trailing data, **no duplicate keys**
+  (parsers disagree on which value wins), nesting deeper than 20
+- not a JSON array; more than 64 teams or 2000 matches
+- no matches at all (e.g. unknown league) or no usable team
+- matches from **different OpenLigaDB leagueIds** in one response (mixed-up response;
+  letting the first match decide would let one bad record discard all good ones)
+- league shortcut not `^[a-z0-9]{1,20}$` or season not 1963–2100 (checked before a URL
+  is built)
+
+**A team is skipped** (`import_issue`): no positive integer `teamId`, duplicate `teamId`
+(first one wins), invalid name. Matches with a skipped team are skipped too.
+
+**A match is skipped** (`import_issue`): no positive integer `matchID`, duplicate id,
+other league or season, `leagueId` missing, matchday not 1–100, `matchDateTimeUTC`
+missing or not exactly `YYYY-MM-DDTHH:MM:SSZ` (or an impossible date), kickoff year
+outside season −1 … +2, a team id missing, home = away, team not in the team list,
+home/away pairing already in the season, `matchIsFinished` not a boolean, finished
+without a full-time result (`resultTypeID` 2) with scores 0–30.
+
+**Goals are all or nothing per match.** The match and its result are imported, but its
+goals only if the whole list is valid: each goal has an id (unique across the season),
+scores 0–30 that go up by exactly one for one team, `isOwnGoal`, minute 1–130, scorer
+id and a valid name, and `scoringTeamId` (if present) agreeing with the score change.
+The final score of the list must equal the result. Otherwise: one issue
+`goals not imported: <reason>`. A half-imported goal list would show wrong scorer
+tables with nothing pointing at missing data.
+
+**Names** (teams, players): trimmed, 1–100 bytes, valid UTF-8 (no overlong encodings,
+no surrogates, nothing above U+10FFFF) and no control characters (newlines could fake
+log lines, escape sequences could mess with terminals).
+
+**Unfinished matches** are imported as SCHEDULED without score or goals, even if
+OpenLigaDB already has a live score; the next import takes the final state.
+
+Numbers must be JSON integers: `"72214"` (text) or `1.5` are not ids.
 
 ## Recorded test data
 
