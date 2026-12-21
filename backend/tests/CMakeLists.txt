@@ -15,7 +15,9 @@ add_executable(matchday_tests
     security/RateLimiterTest.cpp
     importer/StubHttpServer.cpp
     importer/RetryPolicyTest.cpp
-    importer/SafeHttpClientTest.cpp)
+    importer/SafeHttpClientTest.cpp
+    importer/OpenLigaDbParserTest.cpp
+    importer/OpenLigaDbSourceTest.cpp)
 matchday_configure_target(matchday_tests)
 target_link_libraries(matchday_tests PRIVATE
     matchday_db
@@ -28,7 +30,9 @@ target_link_libraries(matchday_tests PRIVATE
 
 # Registers every TEST() with CTest, so `ctest` can run and report them individually.
 # The label lets presets pick a group: ctest --preset unit
-target_compile_definitions(matchday_tests PRIVATE JWT_DISABLE_PICOJSON)
+target_compile_definitions(matchday_tests PRIVATE
+    JWT_DISABLE_PICOJSON
+    MATCHDAY_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 
 gtest_discover_tests(matchday_tests
     PROPERTIES LABELS unit)
