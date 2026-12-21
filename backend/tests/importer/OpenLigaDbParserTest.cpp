@@ -44,6 +44,9 @@ TEST(OpenLigaDbParser, ParsesTheRecordedMatchday) {
     EXPECT_EQ(season.seasonYear, 2024);
     EXPECT_EQ(season.teams.size(), 18U);
     EXPECT_EQ(season.matches.size(), 9U);
+    for (const auto& match : season.matches) {
+        EXPECT_TRUE(match.goalsComplete) << match.externalId;
+    }
     for (const auto& issue : season.issues) {
         ADD_FAILURE() << "unexpected issue: " << issue.externalId << " " << issue.reason;
     }
@@ -189,6 +192,7 @@ TEST_P(DroppedGoalsTest, MatchKeptGoalsDropped) {
     const auto match = matchById(season, "72214");
     EXPECT_EQ(match.homeGoals, 2);  // the result is still imported
     EXPECT_TRUE(match.goals.empty());
+    EXPECT_FALSE(match.goalsComplete);
     ASSERT_EQ(season.issues.size(), 1U);
     EXPECT_EQ(season.issues[0].externalId, "72214");
     EXPECT_NE(season.issues[0].reason.find("goals not imported"), std::string::npos);

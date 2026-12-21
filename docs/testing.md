@@ -147,7 +147,19 @@ fix once and confirmed that a test fails:
 | pairing once per season | `SkippedMatchTest/PairingTwice` |
 | single leagueId per response | `RejectsResponsesThatAreUnusableAsAWhole` |
 | invalid team excludes its matches | `BadTeamIsSkippedAndSoAreItsMatches` |
+| explicit `rollback()` on our own exceptions | `OwnErrorMidwayRollsBackEverything` |
+| `WHERE … IS DISTINCT FROM` in the upserts | `ReimportChangesNothing`, `CorrectionsAreUpdatedInPlace` |
+| rollback of a dry run | `DryRunCountsEverythingAndWritesNothing` |
+| goals sync only for accepted goal lists | `RejectedGoalListLeavesStoredGoalsAlone` |
+| stale RUNNING recovery | `AnImportLeftRunningByACrashDoesNotBlockForever` |
+| UTF-8-safe truncation | `LongErrorsAreCutWithoutBreakingUtf8` (only after adding an "x": with 2-byte characters only, byte 2000 was a boundary by luck) |
+| import advisory lock | `TwoSeasonsSharingTeamsCanBeImportedAtTheSameTime` (5 rounds; the race showed ~1 in 10) |
 | `//` rule in the HTTP path check | `RejectsUnsafePathsWithoutSendingAnything` (only after adding `//localhost/admin`: `//evil.example` was already rejected for its `.`) |
+
+Equivalent mutant (no test can fail, and that is fine): removing
+`external_source = $2` from the goal DELETE. Hand-made events have `external_id`
+NULL, and `NOT (NULL = ANY(…))` is NULL, so they are not deleted either way. The
+condition stays, because relying on NULL logic by accident is fragile.
 
 Two findings from this: the rollback test alone did not catch a missing `BEGIN`
 (PostgreSQL already runs a multi-statement string as one implicit transaction),

@@ -47,6 +47,8 @@ endfunction()
 
 # --- Library: importing external data (Phase 8) ----------------------------------
 add_library(matchday_importer STATIC
+    src/importer/Importer.cpp
+    src/importer/ImportRepository.cpp
     src/importer/OpenLigaDbParser.cpp
     src/importer/OpenLigaDbSource.cpp
     src/importer/RetryPolicy.cpp

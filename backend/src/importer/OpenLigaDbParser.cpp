@@ -454,6 +454,7 @@ private:
             parsed.goals = std::move(*list);
         } else {
             // The match and its result are still imported, only without scorers
+            parsed.goalsComplete = false;
             season_.issues.push_back({parsed.externalId, "goals not imported: " + goals.reason()});
         }
         return true;
