@@ -12,12 +12,16 @@ add_executable(matchday_tests
     domain/SeasonSimulatorTest.cpp
     security/PasswordHasherTest.cpp
     security/TokenServiceTest.cpp
-    security/RateLimiterTest.cpp)
+    security/RateLimiterTest.cpp
+    importer/StubHttpServer.cpp
+    importer/RetryPolicyTest.cpp
+    importer/SafeHttpClientTest.cpp)
 matchday_configure_target(matchday_tests)
 target_link_libraries(matchday_tests PRIVATE
     matchday_db
     matchday_domain
     matchday_security
+    matchday_importer
     jwt-cpp::jwt-cpp
     Drogon::Drogon
     GTest::gtest_main)
@@ -69,3 +73,8 @@ gtest_discover_tests(matchday_integration_tests
         LABELS integration
         RUN_SERIAL TRUE
         SKIP_REGULAR_EXPRESSION "\\[  SKIPPED \\]")
+
+# --- Live checks against the real OpenLigaDB: run by hand, NOT part of ctest ---------
+add_executable(matchday_live_tests live/LiveOpenLigaDbTest.cpp)
+matchday_configure_target(matchday_live_tests)
+target_link_libraries(matchday_live_tests PRIVATE matchday_importer GTest::gtest_main)

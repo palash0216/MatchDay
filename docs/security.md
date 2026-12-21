@@ -163,7 +163,7 @@ callers: anonymous, invalid token, no roles, PLAYER, COACH, REFEREE, ADMIN
 | A07 Identification & Authentication Failures | ✅ rate limits, no enumeration (answer + timing), password policy, short-lived tokens |
 | A08 Software & Data Integrity Failures | ✅ signed tokens, migration checksums · ⏳ signed builds/images later |
 | A09 Logging & Monitoring Failures | ✅ audit lines for role changes, test that no secrets are logged · ⏳ central logging and alerts Phase 12 |
-| A10 Server-Side Request Forgery | ✅ not applicable yet (the server makes no outgoing requests); revisit in Phase 8 (external data) |
+| A10 Server-Side Request Forgery | ✅ the only outgoing requests (Phase 8 import) go to a base URL fixed in code; paths are checked against a strict allow-list; redirects are not followed; tests try `..`, `//host`, `?`, `%2e`, `@`, CRLF and a redirect to a metadata address (see `docs/data-import.md`) |
 
 ## Known limits
 

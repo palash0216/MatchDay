@@ -97,6 +97,20 @@ Rules we follow:
 - Regression tests name the bug they protect against in a comment.
 - No sleeps to "wait for" results — except to force a race on purpose.
 
+## HTTP tests without the internet
+
+`tests/importer/StubHttpServer` is a tiny HTTP server on `127.0.0.1` with a random
+port, written with plain sockets. Tests script its answers (status, headers, body,
+delay) and read back the requests it received. The client's sleep function is
+injected, so a test with three retries runs in milliseconds and checks the exact
+waits. All of this runs in the normal unit tests.
+
+`matchday_live_tests` talks to the real OpenLigaDB and is **not** part of `ctest`:
+
+```bash
+./build/debug/tests/matchday_live_tests
+```
+
 ## Mutation checks
 
 A test that cannot fail is worthless. For every safety mechanism we removed the
@@ -113,6 +127,9 @@ fix once and confirmed that a test fails:
 | `::int` casts on LIMIT/OFFSET | `MatchesArePaginatedWithTotal` |
 | awaiting COMMIT (fixtures / simulations) | `…AreVisibleImmediatelyAfterInsertReturns` |
 | framework error handler (404/405) | `UnknownUrlIsProblemJson`, `WrongMethodIsProblemJson` |
+| partial unique index on running imports | `OnlyOneRunningImportPerLeagueAndSeason` |
+| new connection after a failed HTTP attempt | `TimesOutASlowServerAndRetries` |
+| `//` rule in the HTTP path check | `RejectsUnsafePathsWithoutSendingAnything` (only after adding `//localhost/admin`: `//evil.example` was already rejected for its `.`) |
 
 Two findings from this: the rollback test alone did not catch a missing `BEGIN`
 (PostgreSQL already runs a multi-statement string as one implicit transaction),
