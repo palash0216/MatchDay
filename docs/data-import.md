@@ -167,6 +167,53 @@ imports creating the same league at the same moment collided on the *other* uniq
 failed about 1 run in 10. A transaction-level advisory lock serializes the write phase
 (seconds); fetching still runs in parallel.
 
+## Starting an import (#78)
+
+**API** (ADMIN only):
+
+```http
+POST /api/v1/imports
+{"league": "bl1", "season": 2024, "dryRun": false}
+
+202 Accepted
+Location: /api/v1/imports/17
+{"id": 17, "status": "RUNNING", "league": "bl1", "season": 2024, "dryRun": false,
+ "startedBy": 1, "startedAt": "2026-12-22T09:00:00Z", "finishedAt": null,
+ "counts": {"created": 0, "updated": 0, "unchanged": 0, "skipped": 0}, "error": null}
+```
+
+Then poll `GET /api/v1/imports/17` until `status` is `SUCCEEDED` or `FAILED`; it adds
+the first 100 `issues`. `GET /api/v1/imports` lists the 20 most recent runs.
+
+| Answer | When |
+|---|---|
+| 202 | accepted; the work runs on the server's import thread |
+| 400 | body not `{"league": <shortcut>, "season": <1963-2100>, "dryRun": <bool, optional>}` |
+| 409 `import-already-running` | the same league + season is running |
+| 429 `import-queue-full` + `Retry-After: 60` | 3 imports already running or waiting |
+
+Why 202 and polling: an import takes seconds (network + ~1000 upserts for a full
+season). Holding the HTTP request open that long ties up a connection, runs into
+proxy timeouts and gives the client no way to look again after a disconnect.
+
+Why one import thread: the import is blocking code (network, `sync_wait` on the
+database), so it must never run on Drogon's I/O threads. One thread also means queued
+imports simply run one after another. The limit of 3 keeps that queue short (a queued
+run older than 30 minutes would count as stale).
+
+**Command line** (no server needed, same code, `started_by_user_id` NULL):
+
+```bash
+matchday-admin import --league bl1 --season 2024 --dry-run
+matchday-admin import --league bl1 --season 2024
+```
+
+Prints the counts per kind and up to 20 skipped records; exit code 1 on failure.
+
+**Tests** never call OpenLigaDB: the test server gets a `TestImportSource` (recorded
+data) through `app::ImportConfig`. It can be held at a gate, so tests can check what
+happens *while* an import runs (409, queue limit).
+
 ## Recorded test data
 
 Real responses live in `backend/tests/data/openligadb/`. They are recorded once and

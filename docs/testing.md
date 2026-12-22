@@ -154,6 +154,9 @@ fix once and confirmed that a test fails:
 | stale RUNNING recovery | `AnImportLeftRunningByACrashDoesNotBlockForever` |
 | UTF-8-safe truncation | `LongErrorsAreCutWithoutBreakingUtf8` (only after adding an "x": with 2-byte characters only, byte 2000 was a boundary by luck) |
 | import advisory lock | `TwoSeasonsSharingTeamsCanBeImportedAtTheSameTime` (5 rounds; the race showed ~1 in 10) |
+| `AdminFilter` on `POST /imports` | `AccessMatrixTest/POST_api_v1_imports` |
+| import queue limit (3) | `AtMostThreeImportsRunOrWaitAtTheSameTime` |
+| `startedBy` recorded from the token | `AdminStartsAnImportAndPollsUntilItIsDone` |
 | `//` rule in the HTTP path check | `RejectsUnsafePathsWithoutSendingAnything` (only after adding `//localhost/admin`: `//evil.example` was already rejected for its `.`) |
 
 Equivalent mutant (no test can fail, and that is fine): removing

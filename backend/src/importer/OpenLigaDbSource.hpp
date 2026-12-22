@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <string>
 
 #include "importer/SafeHttpClient.hpp"
@@ -20,5 +21,9 @@ private:
     JsonFetcher& fetcher_;  // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members):
                             // non-owning, outlives us
 };
+
+// The production source: SafeHttpClient (fixed OpenLigaDB URL) + OpenLigaDbSource,
+// owned together
+std::shared_ptr<MatchDataSource> makeOpenLigaDbSource(HttpClientConfig config = {});
 
 }  // namespace matchday::importer

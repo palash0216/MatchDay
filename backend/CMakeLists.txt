@@ -92,6 +92,7 @@ add_library(matchday_app STATIC
     src/api/AuthController.cpp
     src/api/Authenticator.cpp
     src/api/HealthController.cpp
+    src/api/ImportController.cpp
     src/api/MeController.cpp
     src/api/ClubController.cpp
     src/api/ErrorMapping.cpp
@@ -103,13 +104,14 @@ add_library(matchday_app STATIC
     src/repository/SimulationRepository.cpp
     src/repository/UserRepository.cpp
     src/service/AuthService.cpp
+    src/service/ImportService.cpp
     src/service/SeasonService.cpp
     src/service/SimulationService.cpp
     src/service/UserService.cpp)
 matchday_configure_target(matchday_app)
 target_compile_definitions(matchday_app PUBLIC
     MATCHDAY_VERSION="${PROJECT_VERSION}")
-target_link_libraries(matchday_app PUBLIC matchday_domain matchday_security Drogon::Drogon)
+target_link_libraries(matchday_app PUBLIC matchday_domain matchday_security matchday_importer Drogon::Drogon)
 
 # --- Executable: only main() — configuration and wiring
 add_executable(matchday

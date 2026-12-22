@@ -63,6 +63,24 @@ public:
     using std::runtime_error::runtime_error;
 };
 
+// One row of import_run, as the API and the CLI show it
+struct ImportRunRecord {
+    std::int64_t id = 0;
+    std::string source;
+    std::string leagueShortcut;
+    int seasonYear = 0;
+    bool dryRun = false;
+    std::string status;  // RUNNING, SUCCEEDED, FAILED
+    std::optional<std::int64_t> startedByUserId;
+    std::string startedAt;                  // ISO 8601, UTC
+    std::optional<std::string> finishedAt;  // empty while RUNNING
+    int created = 0;
+    int updated = 0;
+    int unchanged = 0;
+    int skipped = 0;
+    std::optional<std::string> error;
+};
+
 // All SQL of the import. Every change of imported data happens in ONE transaction.
 class ImportRepository {
 public:
@@ -83,6 +101,14 @@ public:
 
     // RUNNING -> SUCCEEDED/FAILED with counts, error and issues (capped).
     [[nodiscard]] drogon::Task<void> finishRun(std::int64_t runId, RunOutcome outcome) const;
+
+    // --- Reading the bookkeeping (API, CLI) ---
+    [[nodiscard]] drogon::Task<std::optional<ImportRunRecord>> findRun(std::int64_t runId) const;
+    [[nodiscard]] drogon::Task<std::vector<ImportRunRecord>> recentRuns(int limit) const;
+    [[nodiscard]] drogon::Task<std::vector<ImportIssue>> issuesOf(std::int64_t runId,
+                                                                  int limit) const;
+    // RUNNING and not stale, over all leagues and seasons
+    [[nodiscard]] drogon::Task<long long> runningCount(std::chrono::minutes staleAfter) const;
 
 private:
     drogon::orm::DbClientPtr db_;

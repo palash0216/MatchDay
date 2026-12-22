@@ -55,6 +55,11 @@ const std::vector<Endpoint>& endpoints() {
          R"({"iterations": 1000})"},
         {drogon::Put, "/api/v1/users/{userId}/roles/{role}", Access::Admin, ""},
         {drogon::Delete, "/api/v1/users/{userId}/roles/{role}", Access::Admin, ""},
+        // Season 1900 is invalid on purpose: an allowed call answers 400 instead of
+        // starting a background import that would outlive this test
+        {drogon::Post, "/api/v1/imports", Access::Admin, R"({"league": "bl1", "season": 1900})"},
+        {drogon::Get, "/api/v1/imports", Access::Admin, ""},
+        {drogon::Get, "/api/v1/imports/{id}", Access::Admin, ""},
     };
     return table;
 }
@@ -157,6 +162,7 @@ protected:
         };
         replace("/clubs/{id}", "/clubs/" + std::to_string(clubId_));
         replace("/seasons/{id}", "/seasons/" + std::to_string(seasonId_));
+        replace("/imports/{id}", "/imports/999999");  // reaching the 404 is enough
         replace("{userId}", std::to_string(targetUserId_));
         replace("{role}", "COACH");
         return path;

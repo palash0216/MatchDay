@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 
+#include "importer/SourceData.hpp"
 #include "security/PasswordHasher.hpp"
 #include "service/AuthService.hpp"
 
@@ -16,6 +17,12 @@ struct SecurityConfig {
     std::string jwtSecret;  // MATCHDAY_JWT_SECRET, at least 32 bytes
     security::HashCost hashCost = security::HashCost::Interactive;
     service::LoginLimits loginLimits{};
+};
+
+// Where imports get their data. Empty = the real OpenLigaDB (production); the API
+// tests put a fake here, so they never depend on someone else's server.
+struct ImportConfig {
+    std::shared_ptr<importer::MatchDataSource> source;
 };
 
 // Largest request body we accept (JSON only; nothing here needs more)
@@ -30,7 +37,8 @@ public:
     // Keep the object alive while drogon::app().run() is running (it owns the
     // simulation thread). Call at most once per process: Drogon's app is a singleton.
     // Throws std::invalid_argument if the JWT secret is missing or too short.
-    Application(const drogon::orm::DbClientPtr& db, const SecurityConfig& security);
+    Application(const drogon::orm::DbClientPtr& db, const SecurityConfig& security,
+                const ImportConfig& imports = {});
 
     // The production connection pool: 4 connections, 5 s query timeout
     [[nodiscard]] static drogon::orm::DbClientPtr connect(const std::string& databaseUrl);
@@ -41,6 +49,7 @@ public:
 private:
     trantor::EventLoopThread simulationThread_;
     trantor::EventLoopThread hashingThread_;
+    trantor::EventLoopThread importThread_;  // imports: network + database, blocking
     std::shared_ptr<service::AuthService> auth_;
 };
 

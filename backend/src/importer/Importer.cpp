@@ -46,6 +46,7 @@ ImportReport Importer::complete(std::int64_t runId, const ImportRequest& request
     report.status = outcome.status;
     report.counts = outcome.counts;
     report.skipped = outcome.issues.size();
+    report.issues = outcome.issues;
     report.error = outcome.error;
 
     try {
