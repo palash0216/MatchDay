@@ -77,6 +77,7 @@ Decisions and alternatives: [ADR 0002](adr/0002-authentication.md).
 | `GET /me` | any logged-in user |
 | `POST /clubs`, `POST /seasons/{id}/fixtures`, `POST /seasons/{id}/simulations` | ADMIN |
 | `PUT` / `DELETE /users/{userId}/roles/{role}` | ADMIN |
+| `POST /imports`, `GET /imports`, `GET /imports/{id}` | ADMIN |
 
 ## Role management
 

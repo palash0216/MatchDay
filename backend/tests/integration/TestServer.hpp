@@ -10,6 +10,7 @@
 #include <string>
 #include <thread>
 
+#include "TestImportSource.hpp"
 #include "app/Application.hpp"
 
 namespace matchday::testing {
@@ -66,12 +67,18 @@ public:
     // Fresh login rate-limit counters (all tests come from 127.0.0.1)
     void resetLoginRateLimits() const;
 
+    // What POST /api/v1/imports imports from (instead of OpenLigaDB)
+    [[nodiscard]] TestImportSource& importSource() const {
+        return *importSource_;
+    }
+
 private:
     TestServer();
     [[nodiscard]] ApiResponse execute(const drogon::HttpRequestPtr& request,
                                       const Bearer& auth) const;
 
     std::string reason_;
+    std::shared_ptr<TestImportSource> importSource_ = std::make_shared<TestImportSource>();
     std::optional<app::Application> application_;
     std::thread serverThread_;
     trantor::EventLoopThread clientLoop_{"api-test-client"};

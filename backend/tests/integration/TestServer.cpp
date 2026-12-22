@@ -80,7 +80,8 @@ TestServer::TestServer() {
         // Fast hashing: logins in tests must not cost 67 ms each
         application_.emplace(
             database.client(),
-            app::SecurityConfig{.jwtSecret = kTestJwtSecret, .hashCost = security::HashCost::Fast});
+            app::SecurityConfig{.jwtSecret = kTestJwtSecret, .hashCost = security::HashCost::Fast},
+            app::ImportConfig{.source = importSource_});  // never the real OpenLigaDB
 
         // app().run() blocks until quit(), so it gets its own thread
         serverThread_ = std::thread([] { drogon::app().run(); });

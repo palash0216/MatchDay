@@ -7,6 +7,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "importer/ImportRepository.hpp"
 #include "importer/SourceData.hpp"
@@ -26,6 +27,7 @@ struct ImportReport {
     std::int64_t seasonId = 0;  // 0 if failed or dry run of a new season
     ImportCounts counts;
     std::size_t skipped = 0;
+    std::vector<ImportIssue> issues;  // all of them (the database keeps at most 1000)
     std::string error;
 };
 
@@ -61,6 +63,10 @@ public:
 
     // begin() + complete()
     ImportReport run(const ImportRequest& request);
+
+    [[nodiscard]] const ImporterConfig& config() const {
+        return config_;
+    }
 
 private:
     ImportRepository repository_;

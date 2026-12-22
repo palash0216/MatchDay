@@ -369,7 +369,80 @@ private:
     std::map<std::string, std::int64_t> playerIds_;  // external id -> our id
 };
 
+constexpr const char* kRunColumns =
+    "SELECT id, source, league_shortcut, season_year, dry_run, status, started_by_user_id, "
+    "  to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS started_at, "
+    "  to_char(finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS finished_at, "
+    "  created_count, updated_count, unchanged_count, skipped_count, error "
+    "FROM import_run ";
+
+ImportRunRecord toRecord(const drogon::orm::Row& row) {
+    ImportRunRecord run;
+    run.id = row["id"].as<std::int64_t>();
+    run.source = row["source"].as<std::string>();
+    run.leagueShortcut = row["league_shortcut"].as<std::string>();
+    run.seasonYear = row["season_year"].as<int>();
+    run.dryRun = row["dry_run"].as<bool>();
+    run.status = row["status"].as<std::string>();
+    if (!row["started_by_user_id"].isNull()) {
+        run.startedByUserId = row["started_by_user_id"].as<std::int64_t>();
+    }
+    run.startedAt = row["started_at"].as<std::string>();
+    if (!row["finished_at"].isNull()) {
+        run.finishedAt = row["finished_at"].as<std::string>();
+    }
+    run.created = row["created_count"].as<int>();
+    run.updated = row["updated_count"].as<int>();
+    run.unchanged = row["unchanged_count"].as<int>();
+    run.skipped = row["skipped_count"].as<int>();
+    if (!row["error"].isNull()) {
+        run.error = row["error"].as<std::string>();
+    }
+    return run;
+}
+
 }  // namespace
+
+drogon::Task<std::optional<ImportRunRecord>> ImportRepository::findRun(std::int64_t runId) const {
+    const auto rows = co_await db_->execSqlCoro(std::string(kRunColumns) + "WHERE id = $1", runId);
+    if (rows.empty()) {
+        co_return std::nullopt;
+    }
+    co_return toRecord(rows[0]);
+}
+
+drogon::Task<std::vector<ImportRunRecord>> ImportRepository::recentRuns(int limit) const {
+    const auto rows = co_await db_->execSqlCoro(
+        std::string(kRunColumns) + "ORDER BY started_at DESC, id DESC LIMIT $1::int", limit);
+    std::vector<ImportRunRecord> runs;
+    runs.reserve(rows.size());
+    for (const auto& row : rows) {
+        runs.push_back(toRecord(row));
+    }
+    co_return runs;
+}
+
+drogon::Task<std::vector<ImportIssue>> ImportRepository::issuesOf(std::int64_t runId,
+                                                                  int limit) const {
+    const auto rows = co_await db_->execSqlCoro(
+        "SELECT COALESCE(external_id, '') AS external_id, reason FROM import_issue "
+        "WHERE run_id = $1 ORDER BY id LIMIT $2::int",
+        runId, limit);
+    std::vector<ImportIssue> issues;
+    issues.reserve(rows.size());
+    for (const auto& row : rows) {
+        issues.push_back({row["external_id"].as<std::string>(), row["reason"].as<std::string>()});
+    }
+    co_return issues;
+}
+
+drogon::Task<long long> ImportRepository::runningCount(std::chrono::minutes staleAfter) const {
+    const auto rows = co_await db_->execSqlCoro(
+        "SELECT count(*) AS n FROM import_run WHERE status = 'RUNNING' "
+        "AND started_at >= now() - make_interval(mins => $1::int)",
+        static_cast<int>(staleAfter.count()));
+    co_return rows[0]["n"].as<long long>();
+}
 
 int ImportCounts::created() const {
     return league.created + season.created + teams.created + players.created + matches.created +

@@ -1,6 +1,7 @@
 // matchday-admin: administration on the server's command line.
 //
 //   matchday-admin create-user --email anna@example.org --name "Anna Admin" --role ADMIN
+//   matchday-admin import --league bl1 --season 2024 [--dry-run]
 //
 // The password is NEVER a command-line argument (it would end up in the shell
 // history and be visible to every user in `ps`). It is read from the terminal
@@ -19,6 +20,9 @@
 #include <vector>
 
 #include "app/Application.hpp"
+#include "importer/Importer.hpp"
+#include "importer/OpenLigaDbParser.hpp"
+#include "importer/OpenLigaDbSource.hpp"
 #include "repository/UserRepository.hpp"
 #include "security/PasswordHasher.hpp"
 #include "security/Role.hpp"
@@ -28,9 +32,11 @@ namespace {
 using matchday::security::Role;
 
 int usage() {
-    std::cerr << "Usage: matchday-admin create-user --email EMAIL --name NAME "
-                 "[--role ROLE]...\n"
-                 "Roles: ADMIN, COACH, PLAYER, REFEREE. Password is read from the terminal.\n"
+    std::cerr << "Usage:\n"
+                 "  matchday-admin create-user --email EMAIL --name NAME [--role ROLE]...\n"
+                 "      Roles: ADMIN, COACH, PLAYER, REFEREE. Password is read from the terminal.\n"
+                 "  matchday-admin import --league SHORTCUT --season YEAR [--dry-run]\n"
+                 "      From OpenLigaDB, e.g. --league bl1 --season 2024 (= 2024/25).\n"
                  "Needs MATCHDAY_DATABASE_URL.\n";
     return EXIT_FAILURE;
 }
@@ -128,6 +134,121 @@ int createUser(std::span<char*> args) {
     return EXIT_SUCCESS;
 }
 
+void printCounts(const char* what, const matchday::importer::EntityCounts& counts) {
+    std::cout << "  " << what << ": " << counts.created << " created, " << counts.updated
+              << " updated, " << counts.unchanged << " unchanged\n";
+}
+
+struct ImportArgs {
+    std::string league;
+    int season = 0;
+    bool dryRun = false;
+};
+
+std::optional<int> parseYear(const std::string& text) {
+    try {
+        std::size_t used = 0;
+        const int year = std::stoi(text, &used);
+        if (used == text.size() && matchday::importer::OpenLigaDbParser::isValidSeasonYear(year)) {
+            return year;
+        }
+    } catch (const std::exception&) {
+        return std::nullopt;  // not a number at all, or out of int range
+    }
+    return std::nullopt;
+}
+
+// --league bl1 --season 2024 [--dry-run], in any order
+std::optional<ImportArgs> parseImportArgs(std::span<char*> args) {
+    ImportArgs parsed;
+    std::optional<int> season;
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        const std::string key = args[i];
+        const bool hasValue = i + 1 < args.size();
+        if (key == "--dry-run") {
+            parsed.dryRun = true;
+        } else if (key == "--league" && hasValue) {
+            parsed.league = args[++i];
+        } else if (key == "--season" && hasValue) {
+            season = parseYear(args[++i]);
+        } else {
+            std::cerr << "Unknown or incomplete option '" << key << "'.\n";
+            return std::nullopt;
+        }
+    }
+    if (!matchday::importer::OpenLigaDbParser::isValidLeagueShortcut(parsed.league) || !season) {
+        std::cerr
+            << "Need --league (lowercase letters/digits, e.g. bl1) and --season (1963-2100).\n";
+        return std::nullopt;
+    }
+    parsed.season = *season;
+    return parsed;
+}
+
+void printReport(const matchday::importer::ImportReport& report, bool dryRun) {
+    std::cout << "Import run " << report.runId << " succeeded"
+              << (dryRun ? " (dry run: nothing was saved)" : "") << '\n';
+    printCounts("league ", report.counts.league);
+    printCounts("season ", report.counts.season);
+    printCounts("teams  ", report.counts.teams);
+    printCounts("players", report.counts.players);
+    printCounts("matches", report.counts.matches);
+    printCounts("goals  ", report.counts.goals);
+    if (report.counts.goalsRemoved > 0) {
+        std::cout << "  goals removed (no longer in OpenLigaDB): " << report.counts.goalsRemoved
+                  << '\n';
+    }
+    if (!dryRun) {
+        std::cout << "  season id: " << report.seasonId << '\n';
+    }
+    std::cout << report.skipped << " skipped" << (report.skipped > 0 ? ":" : "") << '\n';
+    constexpr std::size_t kShown = 20;
+    for (std::size_t i = 0; i < report.issues.size() && i < kShown; ++i) {
+        const auto& issue = report.issues[i];
+        std::cout << "  - " << (issue.externalId.empty() ? "?" : issue.externalId) << ": "
+                  << issue.reason << '\n';
+    }
+    if (report.issues.size() > kShown) {
+        std::cout << "  ... " << report.issues.size() - kShown << " more (GET /api/v1/imports/"
+                  << report.runId << ")\n";
+    }
+}
+
+// Runs in the foreground: same Importer as the API, but blocking, and the run
+// record has no user (started_by_user_id NULL = command line)
+int importSeason(std::span<char*> args) {
+    const auto parsed = parseImportArgs(args);
+    if (!parsed) {
+        return usage();
+    }
+    const char* databaseUrl = std::getenv("MATCHDAY_DATABASE_URL");
+    if (databaseUrl == nullptr) {
+        std::cerr << "MATCHDAY_DATABASE_URL is not set.\n";
+        return EXIT_FAILURE;
+    }
+    const auto source = matchday::importer::makeOpenLigaDbSource();
+    matchday::importer::Importer importer(matchday::app::Application::connect(databaseUrl),
+                                          *source);
+    std::cout << "Importing " << parsed->league << " " << parsed->season << " from OpenLigaDB"
+              << (parsed->dryRun ? " (dry run)" : "") << " ...\n";
+    matchday::importer::ImportReport report;
+    try {
+        report = importer.run({.leagueShortcut = parsed->league,
+                               .seasonYear = parsed->season,
+                               .dryRun = parsed->dryRun,
+                               .startedByUserId = std::nullopt});  // command line: no user
+    } catch (const matchday::importer::ImportAlreadyRunning& e) {
+        std::cerr << e.what() << ".\n";
+        return EXIT_FAILURE;
+    }
+    if (report.status != matchday::importer::RunStatus::Succeeded) {
+        std::cerr << "Import run " << report.runId << " FAILED: " << report.error << '\n';
+        return EXIT_FAILURE;
+    }
+    printReport(report, parsed->dryRun);
+    return EXIT_SUCCESS;
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -138,6 +259,9 @@ int main(int argc, char* argv[]) {
     try {
         if (std::string(args[1]) == "create-user") {
             return createUser(args.subspan(2));
+        }
+        if (std::string(args[1]) == "import") {
+            return importSeason(args.subspan(2));
         }
         return usage();
     } catch (const std::exception& error) {

@@ -15,11 +15,13 @@
 #include "api/ClubController.hpp"
 #include "api/ErrorMapping.hpp"
 #include "api/HealthController.hpp"
+#include "api/ImportController.hpp"
 #include "api/MeController.hpp"
 #include "api/Problem.hpp"
 #include "api/SeasonController.hpp"
 #include "api/SimulationController.hpp"
 #include "api/UserController.hpp"
+#include "importer/OpenLigaDbSource.hpp"
 #include "repository/ClubRepository.hpp"
 #include "repository/SeasonRepository.hpp"
 #include "repository/SimulationRepository.hpp"
@@ -44,8 +46,9 @@ drogon::orm::DbClientPtr Application::connect(const std::string& databaseUrl) {
     return db;
 }
 
-Application::Application(const drogon::orm::DbClientPtr& db, const SecurityConfig& security)
-    : simulationThread_("simulation"), hashingThread_("password-hashing") {
+Application::Application(const drogon::orm::DbClientPtr& db, const SecurityConfig& security,
+                         const ImportConfig& imports)
+    : simulationThread_("simulation"), hashingThread_("password-hashing"), importThread_("import") {
     // First, so a bad secret stops everything before any thread starts
     const auto tokens = std::make_shared<const security::TokenService>(security.jwtSecret);
 
@@ -53,6 +56,7 @@ Application::Application(const drogon::orm::DbClientPtr& db, const SecurityConfi
     // Simulations queue up here one after another; each one uses all cores internally.
     simulationThread_.run();
     hashingThread_.run();
+    importThread_.run();
 
     // Wiring (dependency injection): build the objects and connect them, bottom-up
     const auto clubs = std::make_shared<repository::ClubRepository>(db);
@@ -80,6 +84,11 @@ Application::Application(const drogon::orm::DbClientPtr& db, const SecurityConfi
     drogon::app().registerController(std::make_shared<api::ClubController>(clubs));
     drogon::app().registerController(std::make_shared<api::SeasonController>(seasons));
     drogon::app().registerController(std::make_shared<api::SimulationController>(simulations));
+
+    auto importSource = imports.source ? imports.source : importer::makeOpenLigaDbSource();
+    drogon::app().registerController(
+        std::make_shared<api::ImportController>(std::make_shared<service::ImportService>(
+            db, std::move(importSource), importThread_.getLoop())));
 
     // --- Hardening (issue #66) ---------------------------------------------------
     // Bodies above 64 KiB are refused (413) before any handler parses them
