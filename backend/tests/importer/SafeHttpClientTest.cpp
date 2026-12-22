@@ -201,6 +201,16 @@ TEST_F(SafeHttpClientTest, ReportsATimeoutWhenEveryAttemptIsTooSlow) {
     EXPECT_EQ(error.attempts(), 2);
 }
 
+// Something that is not HTTP at all (a misconfigured proxy, a different protocol)
+TEST_F(SafeHttpClientTest, GarbageInsteadOfHttpIsANetworkErrorAndRetried) {
+    for (int i = 0; i < 3; ++i) {
+        stub.enqueue({.raw = "SSH-2.0-OpenSSH_9.6\r\n"});
+    }
+    const auto error = expectFetchError([&] { (void)client()->getJson("/x"); });
+    EXPECT_EQ(error.kind(), FetchError::Kind::Network) << error.what();
+    EXPECT_EQ(error.attempts(), 3);
+}
+
 TEST_F(SafeHttpClientTest, ReportsANetworkErrorWhenNobodyListens) {
     std::string deadUrl;
     {

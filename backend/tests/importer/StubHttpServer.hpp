@@ -20,6 +20,7 @@ struct StubResponse {
     std::vector<std::pair<std::string, std::string>> headers{
         {"Content-Type", "application/json; charset=utf-8"}};
     std::chrono::milliseconds delay{0};  // wait before answering (timeout tests)
+    std::string raw{};                   // if set: sent INSTEAD of a proper HTTP response
 };
 
 // A tiny HTTP/1.1 server on 127.0.0.1 with a random free port, written with plain

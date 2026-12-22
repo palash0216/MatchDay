@@ -104,12 +104,18 @@ home/away pairing already in the season, `matchIsFinished` not a boolean, finish
 without a full-time result (`resultTypeID` 2) with scores 0–30.
 
 **Goals are all or nothing per match.** The match and its result are imported, but its
-goals only if the whole list is valid: each goal has an id (unique across the season),
-scores 0–30 that go up by exactly one for one team, `isOwnGoal`, minute 1–130, scorer
-id and a valid name, and `scoringTeamId` (if present) agreeing with the score change.
-The final score of the list must equal the result. Otherwise: one issue
+goals only if the whole list is valid. The list is first **sorted by total score**
+(OpenLigaDB sorts by minute, and stoppage time like 45+3 is stored as minute 48, after
+a goal in minute 46). Then each goal needs an id (unique across the season), scores
+0–30 that go up by exactly one for one team, `isOwnGoal`, minute 1–130, scorer id and
+a valid name, and `scoringTeamId` (if present) agreeing with the score change. The final
+score of the list must equal the result. Otherwise: one issue
 `goals not imported: <reason>`. A half-imported goal list would show wrong scorer
 tables with nothing pointing at missing data.
+
+An entry that **does not change the score** is not a goal (a disallowed goal left in
+the list). It is ignored, the rest of the list is still accepted, and an issue
+`goal N ignored: …` records it.
 
 **Names** (teams, players): trimmed, 1–100 bytes, valid UTF-8 (no overlong encodings,
 no surrogates, nothing above U+10FFFF) and no control characters (newlines could fake
@@ -213,6 +219,34 @@ Prints the counts per kind and up to 20 skipped records; exit code 1 on failure.
 **Tests** never call OpenLigaDB: the test server gets a `TestImportSource` (recorded
 data) through `app::ImportConfig`. It can be held at a gate, so tests can check what
 happens *while* an import runs (409, queue limit).
+
+## What the real 2024/25 season taught us (#79)
+
+The first real import (#78): 1565 records, re-import 0 changed; but the goal lists of
+**15 of 306 matches** were rejected. One match per cause was recorded
+(`tests/data/openligadb/match-*.json`) and became a contract test:
+
+| Match | OpenLigaDB sends | Decision |
+|---|---|---|
+| 72387 Bayern 4-3 Kiel | goals ordered by minute; Kane's 45+3 stored as minute 48, after his 46' goal → 3-0 before 2-0 | **our bug**: the array order is no promise → sort by total score |
+| 72262 Heidenheim 0-1 Leipzig | extra entry "Sesko, 0-0, no minute, no team" (disallowed goal) | **our bug**: an entry that does not change the score is ignored (with an issue) |
+| 72343 Frankfurt 1-3 Mainz, 72344 Hoffenheim 1-2 Gladbach | `goalGetterID: 0`, empty name, minute `null`: never entered | **correctly rejected**: `match_event.player_id` and `minute` are NOT NULL, and part of a list would not add up. Clearer reason: "scorer and minute not entered in OpenLigaDB" |
+
+Thanks to idempotency, the next import adds exactly the goals that are now accepted
+(`ALaterImportAddsGoalsThatWereRejectedBefore`), and goals OpenLigaDB fills in later
+arrive the same way.
+
+**Live smoke test** (not part of `ctest`, needs the internet):
+
+```bash
+./build/debug/tests/matchday_live_tests           # HTTPS, teams, a matchday, the whole season
+./build/debug/matchday-admin import --league bl1 --season 2024 --dry-run
+```
+
+**Known gap for deployment:** the server and the CLI do not check the schema version.
+The dev database was still on V002 when the CLI first ran (`relation "import_run" does
+not exist`). Planned with the container/Kubernetes phases: migrations as their own
+step before the server starts, and a startup check that refuses an outdated schema.
 
 ## Recorded test data
 
