@@ -105,7 +105,9 @@ delay) and read back the requests it received. The client's sleep function is
 injected, so a test with three retries runs in milliseconds and checks the exact
 waits. All of this runs in the normal unit tests.
 
-`matchday_live_tests` talks to the real OpenLigaDB and is **not** part of `ctest`:
+`matchday_live_tests` talks to the real OpenLigaDB and is **not** part of `ctest`.
+It checks HTTPS, a matchday, the whole 2024/25 season through client and parser
+(306 matches, prints every skipped record) and an unknown league:
 
 ```bash
 ./build/debug/tests/matchday_live_tests
@@ -157,6 +159,9 @@ fix once and confirmed that a test fails:
 | `AdminFilter` on `POST /imports` | `AccessMatrixTest/POST_api_v1_imports` |
 | import queue limit (3) | `AtMostThreeImportsRunOrWaitAtTheSameTime` |
 | `startedBy` recorded from the token | `AdminStartsAnImportAndPollsUntilItIsDone` |
+| goals sorted by score before checking | `GoalsOutOfOrderAreSortedByScore` (recorded match 72387) |
+| entries that do not change the score are ignored | `AnEntryThatDoesNotChangeTheScoreIsIgnored` (recorded match 72262) |
+| ignored entries are reported, not silent | `AnEntryThatDoesNotChangeTheScoreIsIgnored` |
 | `//` rule in the HTTP path check | `RejectsUnsafePathsWithoutSendingAnything` (only after adding `//localhost/admin`: `//evil.example` was already rejected for its `.`) |
 
 Equivalent mutant (no test can fail, and that is fine): removing
@@ -182,17 +187,21 @@ The script configures the `coverage` preset (`--coverage -O0
 `-fprofile-update=atomic` is required: the simulator and Drogon are
 multithreaded, and plain counters race (gcovr reports negative hit counts).
 
-Coverage on 2026-12-17 (175 tests, `main.cpp` and the migrate CLI excluded):
+Coverage on 2026-12-22 (386 tests, `main.cpp` and the CLIs excluded):
 
 | Layer | Lines |
 |---|---|
 | domain | 98.0 % |
 | db (migrator) | 99.1 % |
 | service | 100 % |
-| repository | 95.0 % |
-| api | 92.9 % |
-| app (wiring, error handler) | 69.6 % |
-| **total** | **95.3 %** lines, 86.5 % branches |
+| repository | 95.8 % |
+| importer (Phase 8) | 96.9 % |
+| security | 92.1 % |
+| api | 95.8 % |
+| app (wiring, error handler) | 93.8 % |
+| **total** | **96.7 %** lines, 89.5 % branches |
+
+(Before Phase 8: 95.3 % lines, 86.5 % branches.)
 
 ### Known gaps
 
@@ -202,6 +211,12 @@ Coverage on 2026-12-17 (175 tests, `main.cpp` and the migrate CLI excluded):
 - **Exceptions thrown inside simulator worker threads**: input is validated
   before the threads start, so this path cannot be reached from the API.
 - **`Application::connect`**: tests use the test database's own client.
+- **TLS errors in `SafeHttpClient`** (handshake, invalid certificate): need a TLS
+  server with a bad certificate; planned with the container setup.
+- **`makeOpenLigaDbSource` / the real sleep**: only used by production code and the
+  live tests, which are not part of `ctest`.
+- **Recording a run outcome fails** (`Importer::complete`): needs the database to
+  disappear between the import and its bookkeeping.
 
 Coverage shows which lines ran — not whether the results were checked. The
 mutation checks above are the stronger signal.

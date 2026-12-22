@@ -93,6 +93,72 @@ TEST(OpenLigaDbParser, EveryGoalListAddsUpToTheResult) {
     }
 }
 
+// ===== Real problem cases from the full 2024/25 season ================================
+//
+// The first real import (#78) rejected the goal lists of 15 of 306 matches. One
+// recorded match per cause, each parsed on its own (wrapped in a list).
+
+ExternalSeason parseRecordedMatch(const std::string& file) {
+    const auto teams = teamsJson();
+    const auto matches = "[" + testdata::readFile(file) + "]";
+    return OpenLigaDbParser::parse({.teamsJson = teams, .matchesJson = matches}, "bl1", 2024);
+}
+
+// Goals arrive sorted by minute, but 45+3 is stored as minute 48: Kane's 2-0 comes
+// AFTER his 3-0 in the array. Sorting by score restores the true order.
+TEST(OpenLigaDbParser, GoalsOutOfOrderAreSortedByScore) {
+    const auto season = parseRecordedMatch("match-72387.json");  // Bayern 4-3 Kiel
+    ASSERT_EQ(season.matches.size(), 1U);
+    const auto& match = season.matches[0];
+    EXPECT_TRUE(match.goalsComplete);
+    EXPECT_TRUE(season.issues.empty());
+    ASSERT_EQ(match.goals.size(), 7U);
+    const std::vector<std::string> expectedOrder{"123349", "123353", "123354", "123356",
+                                                 "123358", "123372", "123373"};
+    for (std::size_t i = 0; i < expectedOrder.size(); ++i) {
+        EXPECT_EQ(match.goals[i].externalId, expectedOrder[i]) << "position " << i;
+    }
+    EXPECT_EQ(match.goals[1].minute, 48);  // stored as OpenLigaDB has it
+}
+
+// "Sesko, 0-0, no minute, no team": a disallowed goal still in the list
+TEST(OpenLigaDbParser, AnEntryThatDoesNotChangeTheScoreIsIgnored) {
+    const auto season = parseRecordedMatch("match-72262.json");  // Heidenheim 0-1 Leipzig
+    const auto& match = season.matches.at(0);
+    EXPECT_TRUE(match.goalsComplete);
+    ASSERT_EQ(match.goals.size(), 1U);
+    EXPECT_EQ(match.goals[0].playerName, "L. Openda");
+    EXPECT_EQ(match.goals[0].minute, 59);
+    ASSERT_EQ(season.issues.size(), 1U);  // ignored, but not silently
+    EXPECT_EQ(season.issues[0].externalId, "72262");
+    EXPECT_NE(season.issues[0].reason.find("goal 119447 ignored"), std::string::npos)
+        << season.issues[0].reason;
+}
+
+// goalGetterID 0, empty name, minute null: never entered. Rejected, with a reason that
+// says so; the result is still imported.
+TEST(OpenLigaDbParser, GoalsWithoutScorerAreRejectedWithAClearReason) {
+    const auto noDetails = parseRecordedMatch("match-72343.json");  // Frankfurt 1-3 Mainz
+    const auto& match = noDetails.matches.at(0);
+    EXPECT_EQ(match.homeGoals, 1);
+    EXPECT_EQ(match.awayGoals, 3);
+    EXPECT_FALSE(match.goalsComplete);
+    ASSERT_EQ(noDetails.issues.size(), 1U);
+    EXPECT_NE(noDetails.issues[0].reason.find("scorer and minute not entered in OpenLigaDB"),
+              std::string::npos)
+        << noDetails.issues[0].reason;
+
+    // One goal known (Sander, 23'), two not: still all or nothing
+    const auto partly = parseRecordedMatch("match-72344.json");  // Hoffenheim 1-2 Gladbach
+    EXPECT_FALSE(partly.matches.at(0).goalsComplete);
+    EXPECT_TRUE(partly.matches.at(0).goals.empty());
+    ASSERT_EQ(partly.issues.size(), 1U);
+    // Sorted first: Sander's 0-1 passes, then 1-1 without a scorer fails
+    EXPECT_NE(partly.issues[0].reason.find("goal 122556: scorer and minute not entered"),
+              std::string::npos)
+        << partly.issues[0].reason;
+}
+
 // ===== One broken field at a time: the match is skipped, with a reason ================
 
 struct BrokenMatch {
@@ -207,6 +273,12 @@ INSTANTIATE_TEST_SUITE_P(
                     "goals add up to 2-2, result is 2-3"},
         BrokenGoals{"ScoreJumps", [](auto& g) { g[1]["scoreTeam2"] = 3; },
                     "score jumps from 0-1 to 0-3"},
+        BrokenGoals{"ScorerNotEntered",
+                    [](auto& g) {
+                        g[0]["goalGetterID"] = 0;
+                        g[0]["goalGetterName"] = "";
+                    },
+                    "goal 116409: scorer not entered in OpenLigaDB"},
         BrokenGoals{"WrongTeamNamed", [](auto& g) { g[0]["scoringTeamId"] = 87; }, "scoringTeamId"},
         BrokenGoals{"MinuteZero", [](auto& g) { g[0]["matchMinute"] = 0; }, "minute"},
         BrokenGoals{"MinuteTooLate", [](auto& g) { g[0]["matchMinute"] = 131; }, "minute"},
@@ -247,6 +319,18 @@ TEST(OpenLigaDbParser, OlderDataWithoutScoringTeamIdUsesTheScoreChange) {
     EXPECT_EQ(match.goals[3].playerTeamExternalId, "87");
 }
 
+TEST(OpenLigaDbParser, GoallessDrawMayHaveNoGoalList) {
+    auto matches = testdata::parse(matchesJson());
+    matches[0]["matchResults"][1]["pointsTeam1"] = 0;
+    matches[0]["matchResults"][1]["pointsTeam2"] = 0;
+    matches[0]["goals"] = Json::nullValue;  // 0-0: nothing to list
+    const auto season = parseRecorded(teamsJson(), testdata::write(matches));
+    const auto match = matchById(season, "72214");
+    EXPECT_TRUE(match.goalsComplete);
+    EXPECT_TRUE(match.goals.empty());
+    EXPECT_TRUE(season.issues.empty());
+}
+
 TEST(OpenLigaDbParser, UnfinishedMatchHasNoScoreAndNoGoals) {
     auto matches = testdata::parse(matchesJson());
     matches[0]["matchIsFinished"] = false;  // e.g. running right now: half-time score inside
@@ -273,6 +357,15 @@ TEST(OpenLigaDbParser, BadTeamIsSkippedAndSoAreItsMatches) {
     ASSERT_EQ(season.issues.size(), 2U);
     EXPECT_EQ(season.issues[0].externalId, "87");
     EXPECT_EQ(season.issues[1].externalId, "72214");
+}
+
+TEST(OpenLigaDbParser, TeamWithoutIdIsSkipped) {
+    auto teams = testdata::parse(teamsJson());
+    teams[0].removeMember("teamId");  // Heidenheim: its matches lose a team too
+    const auto season = parseRecorded(testdata::write(teams));
+    EXPECT_EQ(season.teams.size(), 17U);
+    EXPECT_EQ(season.issues.at(0).reason, "team without a valid teamId");
+    EXPECT_EQ(season.issues.at(0).externalId, "");
 }
 
 TEST(OpenLigaDbParser, DuplicateTeamKeepsTheFirst) {

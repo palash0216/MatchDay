@@ -167,14 +167,31 @@ public:
         if (!goals.isArray()) {
             return fail("goal list is not an array");
         }
+        // The array order is NOT a promise: OpenLigaDB sorts by minute, and stoppage time
+        // like 45+3 is stored as minute 48, AFTER a goal in minute 46 (match 72387: 3-0
+        // comes before 2-0). Every real goal raises the total score by exactly one, so
+        // sorting by total gives the true order. stable_sort: equal totals keep their
+        // order, and an entry without valid scores (key -1) comes first and fails clearly.
+        std::vector<const Json::Value*> entries;
+        for (const auto& goal : goals) {
+            entries.push_back(&goal);
+        }
+        std::ranges::stable_sort(entries, {}, [](const Json::Value* goal) {
+            const auto s1 = intBetween(*goal, "scoreTeam1", 0, kMaxGoals);
+            const auto s2 = intBetween(*goal, "scoreTeam2", 0, kMaxGoals);
+            return s1 && s2 ? *s1 + *s2 : -1;
+        });
+
         std::vector<ExternalGoal> result;
         Score previous{0, 0};
-        for (const auto& goal : goals) {
-            auto parsed = parseOne(goal, previous);
-            if (!parsed) {
+        for (const auto* goal : entries) {
+            auto step = parseOne(*goal, previous);
+            if (!step.ok) {
                 return std::nullopt;
             }
-            result.push_back(std::move(*parsed));
+            if (step.goal) {
+                result.push_back(std::move(*step.goal));
+            }
         }
         if (previous != finalScore) {
             return fail("goals add up to " + toString(previous) + ", result is " +
@@ -187,7 +204,18 @@ public:
         return reason_;
     }
 
+    // Entries that were left out of an ACCEPTED goal list (e.g. a disallowed goal)
+    [[nodiscard]] const std::vector<std::string>& ignored() const {
+        return ignored_;
+    }
+
 private:
+    // One entry of the list: a goal, an entry to ignore (ok, no goal), or invalid
+    struct Step {
+        bool ok = false;
+        std::optional<ExternalGoal> goal;
+    };
+
     std::nullopt_t fail(std::string reason) {
         reason_ = std::move(reason);
         return std::nullopt;
@@ -205,28 +233,37 @@ private:
                     toString(now));
     }
 
-    std::optional<ExternalGoal> parseOne(const Json::Value& goal, Score& previous) {
+    Step parseOne(const Json::Value& goal, Score& previous) {
         const auto id = positiveId(goal, "goalID");
         if (!id) {
-            return fail("goal without a valid goalID");
+            return invalid("goal without a valid goalID");
         }
         if (!seenGoalIds_.insert(*id).second) {
-            return fail("duplicate goalID " + *id);
+            return invalid("duplicate goalID " + *id);
         }
         const auto s1 = intBetween(goal, "scoreTeam1", 0, kMaxGoals);
         const auto s2 = intBetween(goal, "scoreTeam2", 0, kMaxGoals);
         if (!s1 || !s2) {
-            return fail("goal " + *id + ": score missing or implausible");
+            return invalid("goal " + *id + ": score missing or implausible");
         }
-        const auto credited = creditedTeam(*id, previous, {*s1, *s2});
+        const Score now{*s1, *s2};
+        // The score does not change: whatever this entry is, it is not a goal. Seen in
+        // match 72262: "Sesko, 0-0, no minute, no team", a disallowed goal that stayed in
+        // the list. The final check (list adds up to the result) still guards the rest.
+        if (now == previous) {
+            ignored_.push_back("goal " + *id + " ignored: it does not change the score (" +
+                               toString(now) + "), probably disallowed");
+            return {.ok = true, .goal = std::nullopt};
+        }
+        const auto credited = creditedTeam(*id, previous, now);
         if (!credited) {
-            return std::nullopt;
+            return {};
         }
-        previous = {*s1, *s2};
+        previous = now;
 
         const auto ownGoal = boolean(goal, "isOwnGoal");
         if (!ownGoal) {
-            return fail("goal " + *id + ": isOwnGoal missing");
+            return invalid("goal " + *id + ": isOwnGoal missing");
         }
         // Newer data names the team; it must agree with the score change. For own goals
         // OpenLigaDB is not consistent about which team it names, so either one is accepted.
@@ -235,32 +272,47 @@ private:
             const bool eitherTeam = named && (*named == teams_.home || *named == teams_.away);
             const bool ok = *ownGoal ? eitherTeam : (named && *named == *credited);
             if (!ok) {
-                return fail("goal " + *id + ": scoringTeamId does not match the score change");
+                return invalid("goal " + *id + ": scoringTeamId does not match the score change");
             }
         }
+        // goalGetterID 0, empty name, minute null: OpenLigaDB never entered the details
+        // (matches 72343, 72344). A goal needs a scorer and a minute in our schema, and
+        // half a goal list would not add up to the result: the whole list is rejected.
         const auto minute = intBetween(goal, "matchMinute", 1, kMaxMinute);
-        if (!minute) {
-            return fail("goal " + *id + ": minute missing or out of range");
-        }
         const auto player = positiveId(goal, "goalGetterID");
-        const auto name = OpenLigaDbParser::cleanName(text(goal, "goalGetterName").value_or(""));
+        const auto rawName = text(goal, "goalGetterName").value_or("");
+        const auto name = OpenLigaDbParser::cleanName(rawName);
+        if (!player && rawName.empty()) {
+            return invalid("goal " + *id + (minute ? ": scorer" : ": scorer and minute") +
+                           " not entered in OpenLigaDB");
+        }
         if (!player || !name) {
-            return fail("goal " + *id + ": scorer missing or invalid");
+            return invalid("goal " + *id + ": scorer missing or invalid");
+        }
+        if (!minute) {
+            return invalid("goal " + *id + ": minute missing or out of range");
         }
         // An own goal is scored by a player of the team that CONCEDES it
         const auto& conceding = *credited == teams_.home ? teams_.away : teams_.home;
-        return ExternalGoal{.externalId = *id,
-                            .playerExternalId = *player,
-                            .playerName = *name,
-                            .playerTeamExternalId = *ownGoal ? conceding : *credited,
-                            .ownGoal = *ownGoal,
-                            .minute = *minute};
+        return {.ok = true,
+                .goal = ExternalGoal{.externalId = *id,
+                                     .playerExternalId = *player,
+                                     .playerName = *name,
+                                     .playerTeamExternalId = *ownGoal ? conceding : *credited,
+                                     .ownGoal = *ownGoal,
+                                     .minute = *minute}};
+    }
+
+    Step invalid(std::string reason) {
+        reason_ = std::move(reason);
+        return {};
     }
 
     Pairing teams_;
     std::set<std::string>&
         seenGoalIds_;  // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
     std::string reason_;
+    std::vector<std::string> ignored_;
 };
 
 // The final score: the result with resultTypeID 2 ("Endergebnis"). 1 is half time.
@@ -452,6 +504,9 @@ private:
         GoalListParser goals({parsed.homeTeamExternalId, parsed.awayTeamExternalId}, goalIds_);
         if (auto list = goals.parse(field(match, "goals"), *score)) {
             parsed.goals = std::move(*list);
+            for (const auto& note : goals.ignored()) {
+                season_.issues.push_back({parsed.externalId, note});
+            }
         } else {
             // The match and its result are still imported, only without scorers
             parsed.goalsComplete = false;

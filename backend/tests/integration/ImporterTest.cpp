@@ -218,6 +218,26 @@ TEST_F(ImporterTest, RejectedGoalListLeavesStoredGoalsAlone) {
               5);
 }
 
+// What happens with the 15 matches from the first real import: the result arrives
+// first, the scorers later (OpenLigaDB fills them in, or our parser learns a case).
+// The next import adds exactly those goals and touches nothing else.
+TEST_F(ImporterTest, ALaterImportAddsGoalsThatWereRejectedBefore) {
+    auto& match = matchById(source.data, "72214");
+    const auto complete = match.goals;
+    match.goals.clear();
+    match.goalsComplete = false;
+    ASSERT_EQ(import().counts.goals.created, kGoals - 5);
+
+    match.goals = complete;
+    match.goalsComplete = true;
+    const auto report = import();
+    ASSERT_EQ(report.status, RunStatus::Succeeded) << report.error;
+    EXPECT_EQ(report.counts.goals.created, 5);
+    EXPECT_EQ(report.counts.goals.unchanged, kGoals - 5);
+    EXPECT_EQ(report.counts.matches.updated, 0);  // the result was right all along
+    EXPECT_EQ(report.counts.updated(), 0);
+}
+
 TEST_F(ImporterTest, DryRunCountsEverythingAndWritesNothing) {
     const auto report = import(true);
     ASSERT_EQ(report.status, RunStatus::Succeeded) << report.error;

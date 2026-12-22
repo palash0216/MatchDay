@@ -150,7 +150,7 @@ void StubHttpServer::handle(int fd) {
     out +=
         "Content-Length: " + std::to_string(response.body.size()) + "\r\nConnection: close\r\n\r\n";
     out += response.body;
-    sendAll(fd, out);
+    sendAll(fd, response.raw.empty() ? out : response.raw);
     ::close(fd);
 }
 

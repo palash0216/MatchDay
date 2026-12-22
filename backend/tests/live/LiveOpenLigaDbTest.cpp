@@ -6,6 +6,7 @@
 #include <sstream>
 #include <string>
 
+#include "importer/OpenLigaDbSource.hpp"
 #include "importer/SafeHttpClient.hpp"
 
 // Talks to the REAL OpenLigaDB over HTTPS. Not registered with CTest on purpose:
@@ -39,6 +40,31 @@ TEST(LiveOpenLigaDb, FetchesOneMatchday) {
     ASSERT_TRUE(matches.isArray());
     EXPECT_EQ(matches.size(), 9U);
     EXPECT_TRUE(matches[0].isMember("matchDateTimeUTC"));
+}
+
+// The smoke test of the whole adapter: the real full season through HTTP client and
+// parser. Prints what was skipped, so changes on OpenLigaDB's side become visible.
+TEST(LiveOpenLigaDb, TheWholeSeasonParses) {
+    SafeHttpClient client{HttpClientConfig{}};
+    OpenLigaDbSource source(client);
+    const auto season = source.fetchSeason("bl1", 2024);
+    EXPECT_EQ(season.teams.size(), 18U);
+    EXPECT_EQ(season.matches.size(), 306U);  // 18 teams, 34 matchdays, 9 matches each
+    std::size_t complete = 0;
+    std::size_t goals = 0;
+    for (const auto& match : season.matches) {
+        complete += match.goalsComplete ? 1 : 0;
+        goals += match.goals.size();
+    }
+    std::cout << "  " << season.matches.size() << " matches, " << complete
+              << " with complete goal lists, " << goals << " goals, " << season.issues.size()
+              << " issues:\n";
+    for (const auto& issue : season.issues) {
+        std::cout << "    " << issue.externalId << ": " << issue.reason << '\n';
+    }
+    // First real import (#78): 291 complete. Sorting + ignoring disallowed entries (#79)
+    // must not make it worse; OpenLigaDB filling in missing scorers can make it better.
+    EXPECT_GE(complete, 291U);
 }
 
 TEST(LiveOpenLigaDb, UnknownLeagueGivesNoData) {
