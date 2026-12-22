@@ -18,6 +18,18 @@ drogon::Task<> SeasonService::requireSeason(std::int64_t seasonId) const {
     }
 }
 
+drogon::Task<std::vector<repository::SeasonSummary>> SeasonService::list() const {
+    co_return co_await seasons_->listSeasons();
+}
+
+drogon::Task<repository::SeasonSummary> SeasonService::find(std::int64_t seasonId) const {
+    auto season = co_await seasons_->findSeason(seasonId);
+    if (!season) {
+        throw NotFoundError("Season " + std::to_string(seasonId) + " does not exist.");
+    }
+    co_return std::move(*season);
+}
+
 drogon::Task<FixtureSummary> SeasonService::generateFixtures(std::int64_t seasonId,
                                                              std::string firstKickoff,
                                                              int daysBetweenMatchdays) const {

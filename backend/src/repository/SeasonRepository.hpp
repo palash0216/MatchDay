@@ -45,6 +45,23 @@ struct TopScorer {
     int goals = 0;
 };
 
+// One season as the season list shows it (GET /seasons): enough to pick one and see
+// its progress without loading tables or matches
+struct SeasonSummary {
+    std::int64_t id = 0;
+    std::string name;  // "2024/25"
+    std::int64_t leagueId = 0;
+    std::string leagueName;
+    std::string status;     // PLANNED, RUNNING, FINISHED
+    std::string startDate;  // YYYY-MM-DD
+    std::string endDate;
+    int relegationSpots = 0;
+    std::optional<std::string> source;  // "openligadb", or empty = hand-made
+    int teams = 0;
+    int matchesTotal = 0;
+    int matchesFinished = 0;
+};
+
 enum class FixtureInsertOutcome : std::uint8_t { Created, SeasonNotFound, FixturesAlreadyExist };
 
 class SeasonRepository {
@@ -52,6 +69,12 @@ public:
     explicit SeasonRepository(drogon::orm::DbClientPtr db);
 
     [[nodiscard]] drogon::Task<bool> exists(std::int64_t seasonId) const;
+
+    // Newest first (start date), at most kMaxSeasonsListed
+    [[nodiscard]] drogon::Task<std::vector<SeasonSummary>> listSeasons() const;
+    [[nodiscard]] drogon::Task<std::optional<SeasonSummary>> findSeason(
+        std::int64_t seasonId) const;
+    static constexpr int kMaxSeasonsListed = 500;
     [[nodiscard]] drogon::Task<std::vector<TeamRef>> findTeams(std::int64_t seasonId) const;
 
     // Finished matches in the order they were played (needed for Elo later)

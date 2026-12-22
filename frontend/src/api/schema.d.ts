@@ -179,6 +179,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/seasons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * All seasons, newest first (the frontend's entry point)
+         * @description Public. At most 500 seasons, ordered by start date (newest first).
+         */
+        get: operations["listSeasons"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/seasons/{seasonId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One season (same shape as in the list) */
+        get: operations["getSeason"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/seasons/{seasonId}/matches": {
         parameters: {
             query?: never;
@@ -574,6 +611,35 @@ export interface components {
             leagueId: number;
             /** @enum {string} */
             status: "PLANNED" | "RUNNING" | "FINISHED";
+        };
+        SeasonSummary: {
+            /** Format: int64 */
+            id: number;
+            /** @example 2024/25 */
+            name: string;
+            league: {
+                /** Format: int64 */
+                id: number;
+                /** @example 1. Fußball-Bundesliga */
+                name: string;
+            };
+            /** @enum {string} */
+            status: "PLANNED" | "RUNNING" | "FINISHED";
+            /** Format: date */
+            startDate: string;
+            /** Format: date */
+            endDate: string;
+            relegationSpots: number;
+            /**
+             * @description Where the season was imported from; null = entered by hand
+             * @enum {string|null}
+             */
+            source: "openligadb" | null;
+            teams: number;
+            matches: {
+                total: number;
+                finished: number;
+            };
         };
         FixtureGenerationRequest: {
             /**
@@ -1178,6 +1244,60 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listSeasons: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Seasons with league, dates and progress */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeasonSummary"][];
+                };
+            };
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getSeason: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                seasonId: components["parameters"]["SeasonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The season */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeasonSummary"];
+                };
+            };
+            /** @description Invalid season id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: components["responses"]["NotFound"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };

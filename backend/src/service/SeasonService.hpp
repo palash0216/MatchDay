@@ -35,6 +35,12 @@ public:
                                                                 std::string firstKickoff,
                                                                 int daysBetweenMatchdays) const;
 
+    // All seasons, newest first (the frontend's entry point)
+    [[nodiscard]] drogon::Task<std::vector<repository::SeasonSummary>> list() const;
+
+    // One season: throws NotFoundError
+    [[nodiscard]] drogon::Task<repository::SeasonSummary> find(std::int64_t seasonId) const;
+
     // G1: throws NotFoundError
     [[nodiscard]] drogon::Task<std::vector<StandingEntry>> standings(std::int64_t seasonId) const;
 

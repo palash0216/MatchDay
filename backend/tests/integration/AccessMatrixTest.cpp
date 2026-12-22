@@ -43,6 +43,8 @@ const std::vector<Endpoint>& endpoints() {
          R"({"email": "x@example.org", "password": "irrelevant"})"},
         {drogon::Get, "/api/v1/clubs", Access::Public, ""},
         {drogon::Get, "/api/v1/clubs/{id}", Access::Public, ""},
+        {drogon::Get, "/api/v1/seasons", Access::Public, ""},
+        {drogon::Get, "/api/v1/seasons/{id}", Access::Public, ""},
         {drogon::Get, "/api/v1/seasons/{id}/standings", Access::Public, ""},
         {drogon::Get, "/api/v1/seasons/{id}/matches", Access::Public, ""},
         {drogon::Get, "/api/v1/seasons/{id}/top-scorers", Access::Public, ""},
