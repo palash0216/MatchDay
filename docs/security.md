@@ -72,7 +72,7 @@ Decisions and alternatives: [ADR 0002](adr/0002-authentication.md).
 
 | Endpoint | Access |
 |---|---|
-| `GET` clubs, standings, matches, top scorers, simulations/latest, health | public |
+| `GET` seasons, clubs, standings, matches, top scorers, simulations/latest, health | public |
 | `POST /auth/login` | public |
 | `GET /me` | any logged-in user |
 | `POST /clubs`, `POST /seasons/{id}/fixtures`, `POST /seasons/{id}/simulations` | ADMIN |

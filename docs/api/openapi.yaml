@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Matchday API
-  version: 0.6.0
+  version: 0.7.0
   description: |
     REST API for managing amateur football leagues: seasons, fixtures,
     squads, availability, match reports, standings and season simulations.
@@ -323,6 +323,47 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /seasons:
+    get:
+      tags: [Seasons]
+      summary: All seasons, newest first (the frontend's entry point)
+      description: Public. At most 500 seasons, ordered by start date (newest first).
+      operationId: listSeasons
+      responses:
+        '200':
+          description: Seasons with league, dates and progress
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 500
+                items: { $ref: '#/components/schemas/SeasonSummary' }
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /seasons/{seasonId}:
+    get:
+      tags: [Seasons]
+      summary: One season (same shape as in the list)
+      operationId: getSeason
+      parameters:
+        - $ref: '#/components/parameters/SeasonId'
+      responses:
+        '200':
+          description: The season
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SeasonSummary' }
+        '400':
+          description: Invalid season id
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '404':
+          $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
@@ -1118,6 +1159,37 @@ components:
             status:
               type: string
               enum: [PLANNED, RUNNING, FINISHED]
+
+    SeasonSummary:
+      type: object
+      required: [id, name, league, status, startDate, endDate, relegationSpots, source, teams, matches]
+      properties:
+        id:   { type: integer, format: int64 }
+        name: { type: string, example: 2024/25 }
+        league:
+          type: object
+          required: [id, name]
+          properties:
+            id:   { type: integer, format: int64 }
+            name: { type: string, example: 1. Fußball-Bundesliga }
+        status:
+          type: string
+          enum: [PLANNED, RUNNING, FINISHED]
+        startDate: { type: string, format: date }
+        endDate:   { type: string, format: date }
+        relegationSpots: { type: integer, minimum: 0 }
+        source:
+          type: string
+          nullable: true
+          enum: [openligadb, null]
+          description: Where the season was imported from; null = entered by hand
+        teams: { type: integer, minimum: 0 }
+        matches:
+          type: object
+          required: [total, finished]
+          properties:
+            total:    { type: integer, minimum: 0 }
+            finished: { type: integer, minimum: 0 }
 
     FixtureGenerationRequest:
       type: object

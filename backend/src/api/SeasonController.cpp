@@ -63,10 +63,48 @@ Json::Value optionalIntJson(const std::optional<int>& value) {
     return value ? Json::Value(*value) : Json::Value(Json::nullValue);
 }
 
+// The same shape for the list and for one season, so the frontend has one type
+Json::Value seasonJson(const repository::SeasonSummary& season) {
+    Json::Value json;
+    json["id"] = static_cast<Json::Int64>(season.id);
+    json["name"] = season.name;
+    json["league"]["id"] = static_cast<Json::Int64>(season.leagueId);
+    json["league"]["name"] = season.leagueName;
+    json["status"] = season.status;
+    json["startDate"] = season.startDate;
+    json["endDate"] = season.endDate;
+    json["relegationSpots"] = season.relegationSpots;
+    json["source"] = season.source ? Json::Value(*season.source) : Json::Value(Json::nullValue);
+    json["teams"] = season.teams;
+    json["matches"]["total"] = season.matchesTotal;
+    json["matches"]["finished"] = season.matchesFinished;
+    return json;
+}
+
 }  // namespace
 
 SeasonController::SeasonController(std::shared_ptr<service::SeasonService> seasons)
     : seasons_(std::move(seasons)) {}
+
+// GET /api/v1/seasons
+drogon::Task<drogon::HttpResponsePtr> SeasonController::list(drogon::HttpRequestPtr /*req*/) const {
+    Json::Value body(Json::arrayValue);
+    for (const auto& season : co_await seasons_->list()) {
+        body.append(seasonJson(season));
+    }
+    co_return drogon::HttpResponse::newHttpJsonResponse(body);
+}
+
+// GET /api/v1/seasons/{id}
+drogon::Task<drogon::HttpResponsePtr> SeasonController::find(drogon::HttpRequestPtr /*req*/,
+                                                             std::string id) const {
+    const auto seasonId = parsePositiveId(id);
+    if (!seasonId) {
+        co_return invalidId(id);
+    }
+    co_return drogon::HttpResponse::newHttpJsonResponse(
+        seasonJson(co_await seasons_->find(*seasonId)));
+}
 
 // POST /api/v1/seasons/{id}/fixtures   (A1)
 drogon::Task<drogon::HttpResponsePtr> SeasonController::generateFixtures(drogon::HttpRequestPtr req,

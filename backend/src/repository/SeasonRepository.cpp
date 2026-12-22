@@ -24,6 +24,63 @@ drogon::Task<bool> SeasonRepository::exists(std::int64_t seasonId) const {
     co_return !result.empty();
 }
 
+namespace {
+
+// Counts as correlated subqueries: one row per season, no GROUP BY over a join of
+// teams x matches (which would multiply the rows and the counts)
+constexpr const char* kSeasonSummarySql =
+    "SELECT s.id, s.name, s.league_id, l.name AS league_name, s.status, "
+    "  s.start_date::text AS start_date, s.end_date::text AS end_date, s.relegation_spots, "
+    "  s.external_source, "
+    "  (SELECT count(*) FROM season_team st WHERE st.season_id = s.id) AS teams, "
+    "  (SELECT count(*) FROM match m WHERE m.season_id = s.id) AS matches_total, "
+    "  (SELECT count(*) FROM match m WHERE m.season_id = s.id AND m.status = 'FINISHED') "
+    "    AS matches_finished "
+    "FROM season s JOIN league l ON l.id = s.league_id ";
+
+SeasonSummary toSummary(const drogon::orm::Row& row) {
+    SeasonSummary season;
+    season.id = row["id"].as<std::int64_t>();
+    season.name = row["name"].as<std::string>();
+    season.leagueId = row["league_id"].as<std::int64_t>();
+    season.leagueName = row["league_name"].as<std::string>();
+    season.status = row["status"].as<std::string>();
+    season.startDate = row["start_date"].as<std::string>();
+    season.endDate = row["end_date"].as<std::string>();
+    season.relegationSpots = row["relegation_spots"].as<int>();
+    if (!row["external_source"].isNull()) {
+        season.source = row["external_source"].as<std::string>();
+    }
+    season.teams = row["teams"].as<int>();
+    season.matchesTotal = row["matches_total"].as<int>();
+    season.matchesFinished = row["matches_finished"].as<int>();
+    return season;
+}
+
+}  // namespace
+
+drogon::Task<std::vector<SeasonSummary>> SeasonRepository::listSeasons() const {
+    const auto result = co_await db_->execSqlCoro(
+        std::string(kSeasonSummarySql) + "ORDER BY s.start_date DESC, s.id DESC LIMIT $1::int",
+        kMaxSeasonsListed);
+    std::vector<SeasonSummary> seasons;
+    seasons.reserve(result.size());
+    for (const auto& row : result) {
+        seasons.push_back(toSummary(row));
+    }
+    co_return seasons;
+}
+
+drogon::Task<std::optional<SeasonSummary>> SeasonRepository::findSeason(
+    std::int64_t seasonId) const {
+    const auto result =
+        co_await db_->execSqlCoro(std::string(kSeasonSummarySql) + "WHERE s.id = $1", seasonId);
+    if (result.empty()) {
+        co_return std::nullopt;
+    }
+    co_return toSummary(result[0]);
+}
+
 drogon::Task<std::vector<TeamRef>> SeasonRepository::findTeams(std::int64_t seasonId) const {
     const auto result = co_await db_->execSqlCoro(
         "SELECT t.id, t.name FROM season_team st "
