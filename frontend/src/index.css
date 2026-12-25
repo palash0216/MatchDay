@@ -31,6 +31,7 @@ body {
 .site-header {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 0.5rem;
   padding: 0.75rem 1.5rem;
   background: var(--green-dark);
@@ -41,6 +42,12 @@ body {
   font-weight: 700;
   font-size: 1.1rem;
   letter-spacing: 0.02em;
+  color: white;
+  text-decoration: none;
+}
+
+.site-header .status {
+  font-size: 0.8rem;
 }
 
 .page {
@@ -91,4 +98,340 @@ h1 {
 .status--down {
   background: var(--red-light);
   color: var(--red);
+}
+
+a {
+  color: var(--green);
+}
+
+:focus-visible {
+  outline: 3px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip-link {
+  position: absolute;
+  left: -999px;
+}
+
+.skip-link:focus {
+  left: 1rem;
+  top: 0.5rem;
+  background: white;
+  padding: 0.5rem 1rem;
+  z-index: 10;
+}
+
+/* ---------- states ---------- */
+.skeleton-list {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.skeleton-row {
+  height: 2.25rem;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #e9eeeb 25%, #f3f6f4 50%, #e9eeeb 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.2s infinite;
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-row {
+    animation: none;
+  }
+}
+
+.message {
+  padding: 1rem 1.25rem;
+  border-radius: 8px;
+}
+
+.message p {
+  margin: 0 0 0.5rem;
+}
+
+.message--error {
+  background: var(--red-light);
+  color: var(--red);
+}
+
+.message--empty {
+  background: white;
+  border: 1px dashed var(--border);
+  color: var(--grey);
+}
+
+.button {
+  font: inherit;
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  color: var(--green-dark);
+  cursor: pointer;
+}
+
+.button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* ---------- seasons ---------- */
+.season-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.season-card {
+  display: grid;
+  gap: 0.25rem;
+  text-decoration: none;
+  color: inherit;
+}
+
+.season-card:hover {
+  border-color: var(--green);
+}
+
+.season-card__title {
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+.season-card__meta {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.season-card__details {
+  color: var(--grey);
+  font-size: 0.9rem;
+}
+
+.badge,
+.tag {
+  display: inline-block;
+  padding: 0.05rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.badge--finished {
+  background: #e4e8e6;
+  color: var(--grey);
+}
+
+.badge--running {
+  background: var(--green-light);
+  color: var(--green);
+}
+
+.badge--planned {
+  background: var(--amber-light);
+  color: #8a5a0b;
+}
+
+.tag {
+  background: #e8eef8;
+  color: #2c5aa0;
+}
+
+.breadcrumb {
+  margin: 0;
+  color: var(--grey);
+}
+
+.season-title {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  border-bottom: 2px solid var(--border);
+  margin: 1rem 0;
+}
+
+.tab {
+  padding: 0.5rem 1rem;
+  text-decoration: none;
+  color: var(--grey);
+  font-weight: 600;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -2px;
+}
+
+.tab[aria-current='page'] {
+  color: var(--green);
+  border-bottom-color: var(--green);
+}
+
+/* ---------- tables ---------- */
+.table-scroll {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: 0.45rem 0.6rem;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+
+.table thead th {
+  font-size: 0.8rem;
+  color: var(--grey);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.table tbody th {
+  font-weight: 600;
+}
+
+.table .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.table .strong {
+  font-weight: 700;
+}
+
+abbr[title] {
+  text-decoration: none;
+}
+
+.standings tr.relegation {
+  background: var(--red-light);
+}
+
+.legend {
+  font-size: 0.85rem;
+  color: var(--grey);
+}
+
+.legend__swatch {
+  display: inline-block;
+  width: 0.8rem;
+  height: 0.8rem;
+  background: var(--red-light);
+  border: 1px solid var(--red);
+  vertical-align: middle;
+  margin-right: 0.3rem;
+}
+
+/* ---------- matches ---------- */
+.matchday-nav {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+.matchday-nav select {
+  font: inherit;
+  padding: 0.35rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+
+.day-heading {
+  font-size: 0.95rem;
+  color: var(--grey);
+  margin: 1rem 0 0.4rem;
+}
+
+.match-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.match {
+  display: grid;
+  grid-template-columns: 5.5rem 1fr 4.5rem 1fr auto;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.match:last-child {
+  border-bottom: none;
+}
+
+.match__time {
+  color: var(--grey);
+  font-size: 0.85rem;
+}
+
+.match__team--home {
+  text-align: right;
+}
+
+.match__score {
+  text-align: center;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.match__score--open {
+  color: var(--grey);
+  font-weight: 400;
+}
+
+/* ---------- narrow screens ---------- */
+@media (max-width: 40rem) {
+  .table .wide {
+    display: none;
+  }
+
+  .match {
+    grid-template-columns: 1fr 3.5rem 1fr;
+  }
+
+  .match__time {
+    grid-column: 1 / -1;
+  }
+
+  .page {
+    padding: 1rem;
+  }
 }

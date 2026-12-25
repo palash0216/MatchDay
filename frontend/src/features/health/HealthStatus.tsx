@@ -17,7 +17,7 @@ async function fetchReadiness(): Promise<Readiness> {
 }
 
 /** Shows whether the backend (through the dev proxy) and its database are up. */
-export function HealthStatus() {
+export function HealthStatus({ compact = false }: { compact?: boolean }) {
   const { data, isPending, isError } = useQuery({
     queryKey: ['health', 'ready'],
     queryFn: fetchReadiness,
@@ -25,19 +25,21 @@ export function HealthStatus() {
   })
 
   if (isPending) {
-    return <p role="status">Checking the server…</p>
+    return <p role="status">{compact ? '…' : 'Checking the server…'}</p>
   }
   if (isError) {
     return (
       <p role="status" className="status status--down">
-        API not reachable. Is the backend running on port 8080?
+        {compact ? 'API offline' : 'API not reachable. Is the backend running on port 8080?'}
       </p>
     )
   }
   const databaseUp = data.database === 'up'
   return (
     <p role="status" className={`status ${databaseUp ? 'status--up' : 'status--warn'}`}>
-      API {data.version} · database {databaseUp ? 'up' : 'down'}
+      {compact && databaseUp
+        ? `API ${data.version}`
+        : `API ${data.version} · database ${databaseUp ? 'up' : 'down'}`}
     </p>
   )
 }
