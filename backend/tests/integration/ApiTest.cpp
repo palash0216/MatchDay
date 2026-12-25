@@ -2,6 +2,7 @@
 // called over HTTP like any client. Replaces the manual curl checks.
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <string>
 
 #include "ApiTestBase.hpp"
@@ -211,6 +212,34 @@ TEST_F(ApiTest, TopScorersAreRanked) {
 }
 
 // ---------------------------------------------------------------- simulations
+
+// Seeds must survive JSON in EVERY client. JavaScript numbers are exact only up to
+// 2^53 - 1 (Number.MAX_SAFE_INTEGER): the browser showed a random seed of
+// 5998818858655920000, rounded from the real one, so "same seed = same result" broke.
+constexpr std::int64_t kMaxSafeSeed = 9'007'199'254'740'991;  // 2^53 - 1
+
+TEST_F(ApiTest, RandomSeedsAreSafeForJavaScriptClients) {
+    const auto season = playedSeason(4);
+    for (int i = 0; i < 20; ++i) {  // random: one lucky run proves little
+        const auto response = api().post(seasonPath(season.seasonId, "/simulations"),
+                                         R"({"iterations": 1000})", asAdmin());
+        ASSERT_EQ(response.status, 201) << response.body;
+        EXPECT_LE(response.json["seed"].asInt64(), kMaxSafeSeed);
+        EXPECT_GE(response.json["seed"].asInt64(), 0);
+    }
+}
+
+TEST_F(ApiTest, SeedsAboveTheSafeRangeAreRefused) {
+    const auto season = playedSeason(4);
+    const auto largest = api().post(seasonPath(season.seasonId, "/simulations"),
+                                    R"({"iterations": 1000, "seed": 9007199254740991})", asAdmin());
+    ASSERT_EQ(largest.status, 201) << largest.body;
+    EXPECT_EQ(largest.json["seed"].asInt64(), kMaxSafeSeed);  // returned exactly
+
+    expectProblem(api().post(seasonPath(season.seasonId, "/simulations"),
+                             R"({"iterations": 1000, "seed": 9007199254740992})", asAdmin()),
+                  400);
+}
 
 TEST_F(ApiTest, SimulationReturnsConsistentProbabilities) {
     const auto season = playedSeason(4);

@@ -754,7 +754,7 @@ export interface components {
             iterations: number;
             /**
              * Format: int64
-             * @description Optional random seed (0 .. 2^63-1). Same season state + same seed + same
+             * @description Optional random seed (0 .. 2^53-1, so it survives JSON in JavaScript clients). Same season state + same seed + same
              *     iterations = exactly the same result. If omitted, a random seed is chosen
              *     and returned, so every run can be reproduced.
              */

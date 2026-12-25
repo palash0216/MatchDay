@@ -70,3 +70,12 @@ export function formatDifference(value: number): string {
 export function matchdayCount(teams: number): number {
   return teams >= 2 ? 2 * (teams - 1) : 0
 }
+
+/** 0.4213 -> "42.1 %"; tiny but not zero -> "< 0.1 %" (never round a chance away) */
+export function formatProbability(p: number, { locale }: FormatOptions = {}): string {
+  if (p > 0 && p < 0.001)
+    return `< ${new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(0.001)}`
+  if (p < 1 && p > 0.999)
+    return `> ${new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(0.999)}`
+  return new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(p)
+}

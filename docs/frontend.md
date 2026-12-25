@@ -91,17 +91,55 @@ urgent. Logout therefore navigates first and ends the session in an effect once 
 is rendered. The memory router in the unit test has different timing, so the test
 passed with the bug: one reason for real-browser tests (#91).
 
+## Admin: imports and forecasts
+
+| URL | What |
+|---|---|
+| `/admin` | cards to the two admin tasks |
+| `/admin/imports` | start an import (league, season, dry run) + the 20 latest runs |
+| `/admin/imports/:importId` | one run: status, counts, error, rejected records |
+| `/seasons/:id/forecast` | everyone sees the latest forecast; admins also get "Run forecast" (10k / 100k / 1M seasons) |
+
+- the form checks the same rules as the API (`importRules.ts`) and sends nothing invalid;
+  the API still checks everything — the browser can be bypassed
+- a started run is **polled**: every 1 s at first, then less often up to 5 s
+  (`pollDelay`), and only while the page is open; the history refreshes every 3 s
+  while a run in it is RUNNING
+- when a run finishes: its new state is written into the cached history at once, the
+  history is reloaded, and after a real (not dry) import the season pages are reloaded
+- 409 "already running" and 429 "queue full, try again in N s" get their own messages
+- forecast bars are SVG (`<rect>` with a width), not inline styles: the CSP forbids those
+
+**Three bugs found in the real browser** (all unit tests were green):
+
+1. *Stale history.* Back from a finished run, the history still said "running". The
+   app's QueryClient has `staleTime: 30 s` (cached data is shown without a request),
+   but the tests built their own client without it, so in tests every page refetched.
+   Fix: one `createQueryClient()` (`src/api/queryClient.ts`) used by `main.tsx` AND the
+   tests, and the finished run updates the cached history. The regression test fails
+   without the fix.
+2. *Rounded seed.* A forecast showed seed `5998818858655920000`. The backend chose
+   random seeds up to 2^63 − 1, but JavaScript numbers are exact only up to
+   2^53 − 1 (`Number.MAX_SAFE_INTEGER`); `JSON.parse` silently rounded it, so "rerun with
+   the same seed" would give a different result. Fix in the **API** (0.7.1), not in the
+   page: seeds are 0 … 2^53 − 1, random ones too; a larger seed in a request → 400. That
+   keeps the contract safe for every client, not only ours.
+3. *Bars in the wrong column.* `display: flex` on a `<td>` makes it stop being a table
+   cell; both bars ended up under "Title". Fix: the flex layout is on a `<div>` inside
+   the cell. jsdom computes no layout, so this is checked in the browser (#91).
+
 ## Structure
 
 ```
 src/
-  api/          client.ts (typed client, ApiError, unwrap) · schema.d.ts (generated, do not edit)
+  api/          client.ts (typed client, ApiError, unwrap) · session.ts (token) · queryClient.ts
+                (cache settings for app AND tests) · schema.d.ts (generated, do not edit)
   features/     one folder per area: health/, seasons/, auth/, admin/ … component + its test side by side
                 seasons/: queries.ts (TanStack Query hooks + cache keys), format.ts, pages and tabs
   components/   shared UI pieces: QueryStates (loading, error with retry, empty)
   routes/       routes.tsx (one route table for app AND tests), Layout, NotFoundPage
   test/         MSW server, test setup, render helpers
-  main.tsx      QueryClient + root
+  main.tsx      root: createQueryClient() + App
   App.tsx       layout
 ```
 
@@ -120,8 +158,12 @@ Page tests render the **real route table** at a URL (`renderRoute('/seasons/3/ma
 in `src/test/render.tsx`), so they navigate exactly like the app. Shared fake data is in
 `src/test/fixtures.ts`. The health badge (on every page) has a default answer.
 
+Tests use the **same QueryClient settings as the app** (`createQueryClient({ retry:
+false })`): a test client with other cache rules hid the stale-history bug.
+
 Mutation checks so far: relegation zone off by one, kickoff shown in UTC instead of
-local time, "always matchday 1" — each caught by the expected tests.
+local time, "always matchday 1", history not refreshed after a run — each caught by the
+expected tests.
 
 ## Pages (wireframes, numbers illustrative)
 
