@@ -61,3 +61,7 @@ export async function unwrap<T>(
   if (response.ok && data !== undefined) return data
   throw new ApiError(response.status, isProblem(error) ? error : undefined)
 }
+
+export function isNotFound(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404
+}

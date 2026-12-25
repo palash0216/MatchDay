@@ -36,13 +36,45 @@ browser ──► Vite dev server :5173 ──► /api/* forwarded ──► Dro
 **When the API changes:** update `docs/api/openapi.yaml`, run `npm run api:types`,
 then `npm run typecheck` shows every place in the UI that must follow.
 
+## Pages and URLs
+
+| URL | Page |
+|---|---|
+| `/` | all seasons, newest first: status, "imported from OpenLigaDB", dates, progress |
+| `/seasons/:id` | standings (relegation zone marked, also for screen readers) |
+| `/seasons/:id/matches?matchday=12` | one matchday, grouped by day; default: last matchday of a finished season, else 1 |
+| `/seasons/:id/scorers` | top 20 scorers |
+| anything else, unknown or invalid season id | "Not found" |
+
+Every tab and every matchday has its own URL: links can be shared, Back works.
+
+**Times.** The API sends UTC. The UI formats with `Intl.DateTimeFormat` in the
+**viewer's** time zone and locale (Berlin summer: 18:30 UTC → 20:30; winter: 14:30 UTC
+→ 15:30; an en-US browser shows "08:30 PM"). Matches are grouped by the viewer's local
+day. Tests pin `timeZone`/`locale` explicitly.
+
+**Every data view has four states**, each with a test: loading (skeleton rows,
+announced to screen readers), data, empty (a sentence saying what is missing), error
+(plain words + "Try again"). An error in one tab keeps the season header.
+
+**Accessibility basics:** real `<table>` with caption and `scope` headers, tabs as a
+`<nav>` with `aria-current`, a skip link, visible focus, no information by colour
+alone, no animation for `prefers-reduced-motion`. Narrow screens hide W/D/L/Goals.
+
+**Production note (Phase 10):** URLs like `/seasons/3/matches` exist only in the
+browser. The web server must answer every unknown path with `index.html` (SPA
+fallback), otherwise a reload on such a URL is a 404. Vite's dev server does this
+already.
+
 ## Structure
 
 ```
 src/
   api/          client.ts (typed client, ApiError, unwrap) · schema.d.ts (generated, do not edit)
   features/     one folder per area: health/, seasons/, auth/, admin/ … component + its test side by side
-  components/   shared UI pieces (later)
+                seasons/: queries.ts (TanStack Query hooks + cache keys), format.ts, pages and tabs
+  components/   shared UI pieces: QueryStates (loading, error with retry, empty)
+  routes/       routes.tsx (one route table for app AND tests), Layout, NotFoundPage
   test/         MSW server, test setup, render helpers
   main.tsx      QueryClient + root
   App.tsx       layout
@@ -58,6 +90,13 @@ server.use(http.get('*/api/v1/health/ready', () => HttpResponse.json({ status: '
 ```
 
 Path parameters in MSW are written `:clubId`, not `{clubId}` as in OpenAPI.
+
+Page tests render the **real route table** at a URL (`renderRoute('/seasons/3/matches')`
+in `src/test/render.tsx`), so they navigate exactly like the app. Shared fake data is in
+`src/test/fixtures.ts`. The health badge (on every page) has a default answer.
+
+Mutation checks so far: relegation zone off by one, kickoff shown in UTC instead of
+local time, "always matchday 1" — each caught by the expected tests.
 
 ## Pages (wireframes, numbers illustrative)
 
