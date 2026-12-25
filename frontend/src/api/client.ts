@@ -1,5 +1,6 @@
 import createClient from 'openapi-fetch'
 import type { components, paths } from './schema'
+import { session, validToken } from './session'
 
 export type Problem = components['schemas']['Problem']
 
@@ -10,12 +11,15 @@ export type Problem = components['schemas']['Problem']
 export class ApiError extends Error {
   readonly status: number
   readonly problem: Problem | undefined
+  /** Seconds from a Retry-After header (429, 503), if the server sent one */
+  readonly retryAfter: number | undefined
 
-  constructor(status: number, problem?: Problem) {
+  constructor(status: number, problem?: Problem, retryAfter?: number) {
     super(problem?.detail ?? problem?.title ?? (status === 0 ? 'Server not reachable' : `HTTP ${status}`))
     this.name = 'ApiError'
     this.status = status
     this.problem = problem
+    this.retryAfter = retryAfter
   }
 
   /** "https://matchday.dev/errors/import-already-running" -> "import-already-running" */
@@ -47,6 +51,29 @@ export const api = createClient<paths>({
   fetch: (request) => globalThis.fetch(request),
 })
 
+// Every request carries the token, if there is a valid one. A 401 on a request that
+// HAD a token means the server no longer accepts it (expired, roles changed, secret
+// rotated): forget it once, and the UI shows the login with a notice. A 401 without a
+// token (e.g. a wrong password at login) is just an answer, not a lost session.
+api.use({
+  onRequest({ request }) {
+    const token = validToken(session.snapshot())
+    if (token) request.headers.set('Authorization', `Bearer ${token}`)
+    return request
+  },
+  onResponse({ request, response }) {
+    if (response.status === 401 && request.headers.has('Authorization')) {
+      session.clear('expired')
+    }
+    return response
+  },
+})
+
+export function parseRetryAfter(value: string | null): number | undefined {
+  if (value === null || !/^\d{1,6}$/.test(value.trim())) return undefined
+  return Number(value.trim())
+}
+
 /** openapi-fetch returns { data, error, response }; this turns it into "value or throw" */
 export async function unwrap<T>(
   call: Promise<{ data?: T; error?: unknown; response: Response }>,
@@ -59,7 +86,11 @@ export async function unwrap<T>(
   }
   const { data, error, response } = result
   if (response.ok && data !== undefined) return data
-  throw new ApiError(response.status, isProblem(error) ? error : undefined)
+  throw new ApiError(
+    response.status,
+    isProblem(error) ? error : undefined,
+    parseRetryAfter(response.headers.get('Retry-After')),
+  )
 }
 
 export function isNotFound(error: unknown): boolean {

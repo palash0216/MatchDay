@@ -87,7 +87,31 @@ as CSS variables in one file. Revisit if the UI grows.
 MSW intercepts `fetch` itself, so components are tested with the real client code;
 unhandled requests fail the test (`onUnhandledFrame: 'error'`).
 
+## Decision 8: The access token lives in sessionStorage (#89)
+
+| Option | After a reload | If an attacker gets script into the page (XSS) | Verdict |
+|---|---|---|---|
+| localStorage | kept, shared by all tabs, survives closing the browser | can read it; it stays valid until it expires | no: the longest life for a stolen token |
+| **sessionStorage (chosen)** | kept in this tab; gone when the tab closes; other tabs log in separately | can read it, valid ≤ 1 h | yes, together with a strict CSP |
+| memory only | gone: log in again after every reload | harder to take away, but can still act while the page is open | no: unusable while watching an import |
+| httpOnly cookie | kept | cannot read it at all | best, but needs cookie auth + CSRF protection in the backend → later phase |
+
+Rules around it:
+- the token expires with `expiresIn` from the login; an expired token is never sent
+- a 401 on a request that carried the token ends the session once ("your session has
+  expired"); a 401 without a token (wrong password) is just an answer
+- roles come from `GET /me`, never from decoding the token in the browser
+- the password is read from the form once on submit (not kept in React state), emptied
+  after a failed attempt, never stored or put in a URL — tested
+- after login, back to the page that asked for it, but only to paths of this app (no
+  open redirect) — tested
+- the production build carries a **Content Security Policy** (`script-src 'self'`, no
+  inline scripts, `connect-src 'self'`, …) as a `<meta>` tag; the dev server cannot (hot
+  reload needs inline scripts). `frame-ancestors` only works as an HTTP header → set by
+  the reverse proxy in Phase 10
+- hiding admin pages in the browser is usability, not security: the server checks
+  the ADMIN role on every admin request (access matrix test)
+
 ## Open
 
-- **Token storage** (memory, sessionStorage, localStorage, cookie): decided in #89
-  together with the login, with the XSS trade-offs written down there.
+- httpOnly cookie instead of sessionStorage, once the backend supports it.
