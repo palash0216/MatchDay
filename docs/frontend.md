@@ -29,9 +29,13 @@ browser ──► Vite dev server :5173 ──► /api/* forwarded ──► Dro
 | `npm run typecheck` | `tsc -b` |
 | `npm run lint` | oxlint, warnings fail |
 | `npm run format` / `format:check` | Prettier |
-| `npm test` / `test:watch` | Vitest |
+| `npm test` / `test:watch` | Vitest (unit and component tests, jsdom) |
+| `npm run test:coverage` | Vitest with coverage; fails below the thresholds in `vite.config.ts` |
+| `npm run size` | fails when the build is over its budget (gzip: JS 140 kB, CSS 10 kB) |
+| `npm run e2e` / `e2e:ui` | Playwright in a real browser, needs the backend ([e2e/README](../frontend/e2e/README.md)) |
+| `npm run screenshots` | regenerate the README images in `docs/images/` |
 | `npm run api:types` | regenerate `src/api/schema.d.ts` from `docs/api/openapi.yaml` |
-| `npm run check` | everything above, in the order CI will run it |
+| `npm run check` | format, lint, typecheck, tests + coverage, build, size — no backend needed |
 
 **When the API changes:** update `docs/api/openapi.yaml`, run `npm run api:types`,
 then `npm run typecheck` shows every place in the UI that must follow.
@@ -108,7 +112,9 @@ passed with the bug: one reason for real-browser tests (#91).
 - when a run finishes: its new state is written into the cached history at once, the
   history is reloaded, and after a real (not dry) import the season pages are reloaded
 - 409 "already running" and 429 "queue full, try again in N s" get their own messages
-- forecast bars are SVG (`<rect>` with a width), not inline styles: the CSP forbids those
+- forecast bars are SVG (`<rect>` with a width attribute), no `style` at all. (React's
+  `style` prop would pass the CSP: it is set via JavaScript, and `style-src` only blocks
+  `style="…"` in HTML and `<style>` tags — found by an e2e mutation check, #91)
 
 **Three bugs found in the real browser** (all unit tests were green):
 
@@ -157,6 +163,17 @@ Path parameters in MSW are written `:clubId`, not `{clubId}` as in OpenAPI.
 Page tests render the **real route table** at a URL (`renderRoute('/seasons/3/matches')`
 in `src/test/render.tsx`), so they navigate exactly like the app. Shared fake data is in
 `src/test/fixtures.ts`. The health badge (on every page) has a default answer.
+
+**Three levels:**
+
+| Level | Tool | Needs | Catches |
+|---|---|---|---|
+| unit/component (79) | Vitest + Testing Library + MSW, jsdom | nothing | logic, rendering, states, cache behaviour |
+| end-to-end (11) | Playwright, real Chromium, production build | backend + data | layout, real timing, CSP, SPA fallback, real API |
+| accessibility | axe in the e2e run | backend + data | contrast, names, roles, landmarks |
+
+Coverage (Dec 2026): 94 % lines, 84 % branches; thresholds 90 / 80. Bundle: 117 kB
+JS gzip, budget 140 kB.
 
 Tests use the **same QueryClient settings as the app** (`createQueryClient({ retry:
 false })`): a test client with other cache rules hid the stale-history bug.

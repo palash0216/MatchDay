@@ -14,7 +14,12 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "api:types": "openapi-typescript ../docs/api/openapi.yaml -o src/api/schema.d.ts",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build"
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test:coverage && npm run build && npm run size",
+    "test:coverage": "vitest run --coverage",
+    "size": "node scripts/check-bundle-size.mjs",
+    "e2e": "playwright test",
+    "e2e:ui": "playwright test --ui",
+    "screenshots": "SCREENSHOTS=1 playwright test e2e/screenshots.spec.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.9",
@@ -24,6 +29,8 @@
     "react-router": "^8.5.5"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.15",
@@ -31,6 +38,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "jsdom": "^31.3.0",
     "msw": "^3.0.13",
     "openapi-typescript": "^7.13.0",

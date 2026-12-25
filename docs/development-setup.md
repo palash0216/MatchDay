@@ -47,7 +47,7 @@ cmake --build --preset debug
   ```
   then `wsl --shutdown` in PowerShell.
 
-  ## 5. Database (PostgreSQL in Docker)
+## 5. Database (PostgreSQL in Docker)
 ```bash
 cp .env.example .env        # then set your own password in .env
 docker compose up -d
