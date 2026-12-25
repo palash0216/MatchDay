@@ -49,5 +49,16 @@ export default defineConfig({
     environmentOptions: { jsdom: { url: 'http://localhost:5173' } },
     setupFiles: ['./src/test/setup.ts'],
     css: false,
+    // unit/component tests only; e2e/*.spec.ts run in a real browser (Playwright)
+    include: ['src/**/*.test.{ts,tsx}'],
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/**/*.test.{ts,tsx}', 'src/test/**', 'src/api/schema.d.ts', 'src/main.tsx'],
+      reporter: ['text-summary', 'html'],
+      // a little below today's numbers (Dec 2026: 94 % lines, 83 % branches): a drop
+      // fails `npm run test:coverage`; raise them when coverage grows
+      thresholds: { lines: 90, statements: 88, functions: 88, branches: 80 },
+    },
   },
 })

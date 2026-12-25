@@ -29,6 +29,15 @@ tests what the level below cannot:
 | Integration | ~3 s | PostgreSQL | wrong SQL, type mismatches, transactions, locking, time zones |
 | API | ~3 s | PostgreSQL | routing, status codes, JSON shape, error format, wiring |
 
+### Frontend
+
+The frontend has its own three levels — component tests (Vitest, jsdom, fake API),
+end-to-end tests (Playwright, real browser, real backend) and axe accessibility
+checks. See [frontend.md](frontend.md#tests) and
+[frontend/e2e/README.md](../frontend/e2e/README.md). The e2e tests found three bugs
+that every unit test missed (#89 logout, #90 stale history and bars in the wrong
+column).
+
 ## Running the tests
 
 ```bash

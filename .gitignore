@@ -1,5 +1,7 @@
 # Build output
 build/
+# CTest log folder (created when ctest runs outside build/)
+Testing/
 
 # vcpkg (installed packages, if vcpkg is run outside the CMake build)
 vcpkg_installed/
