@@ -66,6 +66,31 @@ browser. The web server must answer every unknown path with `index.html` (SPA
 fallback), otherwise a reload on such a URL is a 404. Vite's dev server does this
 already.
 
+## Login and the admin area
+
+| URL | Who |
+|---|---|
+| `/login` | anyone; afterwards back to where they came from (default `/admin`) |
+| `/admin` | ADMIN; logged out → login and back; logged in without ADMIN → "Not allowed" |
+
+- token in **sessionStorage** (ADR 0004, Decision 8): survives a reload, not a closed
+  tab, not shared with other tabs
+- `src/api/session.ts` holds it; the client attaches it to every request and ends the
+  session on a 401 to a request that carried it
+- `useAuth()`: status (anonymous · loading · authenticated · error), user from `/me`,
+  `isAdmin`, logout; `useLogin()`: the login request
+- `RequireAdmin`: the guard for `/admin/*` routes
+- error messages: 401 "Email or password is wrong", 429 "wait N seconds" (from
+  `Retry-After`), unreachable, server problem
+- **CSP** in the production build only (`npm run build` → `dist/index.html`)
+
+**Logout pitfall** (found in a real browser, not by the unit test): ending the session
+before the start page is rendered makes the admin guard redirect to the login page.
+The router renders navigations as a low-priority transition, the session change is
+urgent. Logout therefore navigates first and ends the session in an effect once `/`
+is rendered. The memory router in the unit test has different timing, so the test
+passed with the bug: one reason for real-browser tests (#91).
+
 ## Structure
 
 ```

@@ -435,3 +435,86 @@ abbr[title] {
     padding: 1rem;
   }
 }
+
+/* ---------- header, auth ---------- */
+.header-right,
+.user-menu {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.header-link {
+  color: white;
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.header-link[aria-current='page'] {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.button-link {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.user-name {
+  color: #b9d9c6;
+  font-size: 0.9rem;
+}
+
+.narrow {
+  max-width: 26rem;
+  margin: 0 auto;
+}
+
+.form {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.field {
+  display: grid;
+  gap: 0.25rem;
+  font-weight: 600;
+}
+
+.field input,
+.field select {
+  font: inherit;
+  font-weight: 400;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.field input[aria-invalid='true'] {
+  border-color: var(--red);
+}
+
+.button--primary {
+  background: var(--green);
+  border-color: var(--green);
+  color: white;
+  font-weight: 600;
+}
+
+.message--info {
+  background: var(--amber-light);
+  color: #8a5a0b;
+  margin: 0 0 1rem;
+}
+
+@media (max-width: 40rem) {
+  .user-name {
+    display: none;
+  }
+}

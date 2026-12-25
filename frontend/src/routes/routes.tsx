@@ -1,4 +1,7 @@
 import type { RouteObject } from 'react-router'
+import { AdminPage } from '../features/admin/AdminPage'
+import { LoginPage } from '../features/auth/LoginPage'
+import { RequireAdmin } from '../features/auth/RequireAdmin'
 import { MatchesTab } from '../features/seasons/MatchesTab'
 import { SeasonListPage } from '../features/seasons/SeasonListPage'
 import { SeasonPage } from '../features/seasons/SeasonPage'
@@ -21,6 +24,12 @@ export const routes: RouteObject[] = [
           { path: 'matches', element: <MatchesTab /> },
           { path: 'scorers', element: <TopScorersTab /> },
         ],
+      },
+      { path: 'login', element: <LoginPage /> },
+      {
+        path: 'admin',
+        element: <RequireAdmin />,
+        children: [{ index: true, element: <AdminPage /> }],
       },
       { path: '*', element: <NotFoundPage /> },
     ],

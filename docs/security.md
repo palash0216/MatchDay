@@ -180,3 +180,17 @@ callers: anonymous, invalid token, no roles, PLAYER, COACH, REFEREE, ADMIN
 - **Secret rotation:** changing `MATCHDAY_JWT_SECRET` logs everyone out; no key IDs (`kid`) yet.
 - A real dev database password was once committed to `.env.example`; it was rotated,
   and `.env.example` now holds placeholders only.
+
+## Frontend (Phase 9)
+
+- **Token storage:** sessionStorage, expires with the token, ended on any 401 that
+  carried it (ADR 0004, Decision 8). Never in URLs, logs or error messages.
+- **Content Security Policy** in the production build: scripts, styles, data and
+  images only from our own origin, no inline scripts, `object-src 'none'`,
+  `base-uri 'self'`, `form-action 'self'`. Verified in a real browser: no violations.
+- **XSS:** React escapes everything it renders; no `dangerouslySetInnerHTML`.
+- **Open redirect:** the "back to where you came from" after login only accepts paths
+  of this app.
+- **Same origin:** frontend and API behind one origin (dev proxy, Phase 10 reverse
+  proxy) → no CORS configuration.
+- **Client-side guards are usability only.** The server enforces roles on every request.
