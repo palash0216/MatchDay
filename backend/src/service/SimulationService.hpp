@@ -12,6 +12,11 @@
 
 namespace matchday::service {
 
+// Largest seed: 2^53 - 1 (JavaScript's Number.MAX_SAFE_INTEGER). JSON numbers above it
+// are silently rounded by JavaScript clients, and a rounded seed no longer reproduces
+// the run. Found in the browser (Phase 9): a random seed came back as 5998818858655920000.
+inline constexpr std::int64_t kMaxSeed = (std::int64_t{1} << 53) - 1;
+
 struct SimulationRequest {
     int iterations = 100'000;
     std::optional<std::int64_t> seed;  // none -> a random seed is chosen (and stored)

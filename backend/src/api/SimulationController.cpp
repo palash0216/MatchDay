@@ -84,8 +84,8 @@ drogon::Task<drogon::HttpResponsePtr> SimulationController::start(drogon::HttpRe
         }
         if (json->isMember("seed") && !(*json)["seed"].isNull()) {
             const auto& value = (*json)["seed"];
-            if (!value.isInt64() || value.asInt64() < 0) {
-                co_return badRequest("'seed' must be an integer from 0 to 2^63-1, or null.");
+            if (!value.isInt64() || value.asInt64() < 0 || value.asInt64() > service::kMaxSeed) {
+                co_return badRequest("'seed' must be an integer from 0 to 2^53-1, or null.");
             }
             request.seed = value.asInt64();
         }

@@ -33,6 +33,9 @@ export function SeasonPage() {
         <NavLink to="scorers" className="tab">
           Top scorers
         </NavLink>
+        <NavLink to="forecast" className="tab">
+          Forecast
+        </NavLink>
       </nav>
       <Outlet context={season} />
     </>

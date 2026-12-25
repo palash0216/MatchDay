@@ -19,9 +19,8 @@ std::int64_t randomSeed() {
     std::random_device device;
     const auto high = static_cast<std::uint64_t>(device());
     const auto low = static_cast<std::uint64_t>(device());
-    return static_cast<std::int64_t>(
-        ((high << 32U) | low) &
-        static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()));
+    // 53 random bits: every seed fits exactly into a JSON number in any client
+    return static_cast<std::int64_t>(((high << 32U) | low) & static_cast<std::uint64_t>(kMaxSeed));
 }
 
 std::string seasonNotFound(std::int64_t seasonId) {

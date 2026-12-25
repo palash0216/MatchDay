@@ -1,5 +1,5 @@
-import { useQuery } from '@tanstack/react-query'
-import { api, unwrap } from '../../api/client'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api, isNotFound, unwrap } from '../../api/client'
 import type { components } from '../../api/schema'
 
 export type SeasonSummary = components['schemas']['SeasonSummary']
@@ -56,5 +56,39 @@ export function useTopScorers(seasonId: number) {
       unwrap(
         api.GET('/seasons/{seasonId}/top-scorers', { params: { path: { seasonId }, query: { limit: 20 } } }),
       ),
+  })
+}
+
+export type SimulationRun = components['schemas']['SimulationRun']
+
+/** The latest forecast, or null if there is none yet (the API answers 404) */
+export function useLatestSimulation(seasonId: number) {
+  return useQuery({
+    queryKey: [...seasonKeys.one(seasonId), 'simulation'] as const,
+    queryFn: async () => {
+      try {
+        return await unwrap(
+          api.GET('/seasons/{seasonId}/simulations/latest', { params: { path: { seasonId } } }),
+        )
+      } catch (error) {
+        if (isNotFound(error)) return null
+        throw error
+      }
+    },
+  })
+}
+
+export function useRunSimulation(seasonId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (iterations: number) =>
+      unwrap(
+        api.POST('/seasons/{seasonId}/simulations', {
+          params: { path: { seasonId } },
+          body: { iterations },
+        }),
+      ),
+    // The answer IS the new latest forecast: put it into the cache, no second request
+    onSuccess: (run) => queryClient.setQueryData([...seasonKeys.one(seasonId), 'simulation'], run),
   })
 }

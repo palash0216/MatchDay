@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Matchday API
-  version: 0.7.0
+  version: 0.7.1
   description: |
     REST API for managing amateur football leagues: seasons, fixtures,
     squads, availability, match reports, standings and season simulations.
@@ -1347,8 +1347,9 @@ components:
           type: [integer, 'null']
           format: int64
           minimum: 0
+          maximum: 9007199254740991
           description: |
-            Optional random seed (0 .. 2^63-1). Same season state + same seed + same
+            Optional random seed (0 .. 2^53-1, so it survives JSON in JavaScript clients). Same season state + same seed + same
             iterations = exactly the same result. If omitted, a random seed is chosen
             and returned, so every run can be reproduced.
 
@@ -1373,7 +1374,7 @@ components:
         id:         { type: integer, format: int64 }
         seasonId:   { type: integer, format: int64 }
         iterations: { type: integer }
-        seed:       { type: integer, format: int64, minimum: 0 }
+        seed:       { type: integer, format: int64, minimum: 0, maximum: 9007199254740991 }
         createdAt:  { type: string, format: date-time }
         durationMs: { type: integer }
         results:
