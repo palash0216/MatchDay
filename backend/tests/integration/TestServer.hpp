@@ -54,6 +54,10 @@ public:
     [[nodiscard]] const std::string& reason() const {
         return reason_;
     }
+    // e.g. "http://127.0.0.1:41237"
+    [[nodiscard]] const std::string& baseUrl() const {
+        return baseUrl_;
+    }
 
     // Without a Bearer: anonymous request. With one: Authorization: Bearer <token>
     [[nodiscard]] ApiResponse get(const std::string& path, const Bearer& auth = {}) const;
@@ -94,6 +98,7 @@ private:
                                       const Bearer& auth) const;
 
     std::string reason_;
+    std::string baseUrl_;
     std::shared_ptr<TestImportSource> importSource_ = std::make_shared<TestImportSource>();
     std::optional<app::Application> application_;
     std::thread serverThread_;

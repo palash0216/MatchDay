@@ -80,7 +80,7 @@ to fail. Details: [docs/testing.md](docs/testing.md).
 | [Architecture decisions](docs/adr/) | why C++/Drogon, JWT, the import design, the frontend setup |
 | [API (OpenAPI)](docs/api/openapi.yaml) | every endpoint |
 | [Security](docs/security.md) · [Data import](docs/data-import.md) · [Performance](docs/performance.md) | how it works and what was measured |
-| [Operations](docs/operations.md) | configuration, health checks, graceful shutdown |
+| [Operations](docs/operations.md) · [Containers](docs/containers.md) | configuration, health checks, graceful shutdown, Docker images |
 | [Frontend](docs/frontend.md) · [E2E tests](frontend/e2e/README.md) | pages, state, tests |
 
 ## Status

@@ -89,8 +89,8 @@ TestServer::TestServer() {
         serverThread_ = std::thread([] { drogon::app().run(); });
 
         clientLoop_.run();
-        client_ = drogon::HttpClient::newHttpClient("http://127.0.0.1:" + std::to_string(port),
-                                                    clientLoop_.getLoop());
+        baseUrl_ = "http://127.0.0.1:" + std::to_string(port);
+        client_ = drogon::HttpClient::newHttpClient(baseUrl_, clientLoop_.getLoop());
 
         // Wait until the server answers (at most ~5 s). Until it listens, a request
         // fails with "Bad server address" — that is expected, so just try again.

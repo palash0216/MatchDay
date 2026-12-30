@@ -1,0 +1,22 @@
+# What `docker build backend` must NOT send to the build: build output (big, and
+# built for another machine), local vcpkg packages, secrets, editor and test leftovers.
+# Fewer files sent = faster builds, and nothing private ends up in an image layer.
+build/
+vcpkg_installed/
+Testing/
+compile_commands.json
+.cache/
+*.log
+
+# Secrets — never in an image, not even in an intermediate layer
+.env
+.env.*
+*.pem
+*.key
+
+# Not needed to build the programs
+Dockerfile
+.dockerignore
+benchmarks/
+.vscode/
+.idea/

@@ -1,7 +1,9 @@
 // Behaviour that matters once the server runs in a container behind a reverse proxy
 // (issue: backend ready for containers): client IP, readiness, requests in flight.
 #include <drogon/drogon.h>
+#include <sys/wait.h>
 
+#include <cstdlib>
 #include <map>
 #include <string>
 
@@ -121,6 +123,37 @@ TEST_F(InFlightApiTest, EveryKindOfResponseCountsDown) {
     EXPECT_EQ(api().post("/api/v1/auth/login", std::string(std::size_t{100} * 1024, 'x')).status,
               413);
     EXPECT_EQ(api().inFlightRequests(), 0);
+}
+
+}  // namespace
+}  // namespace matchday::testing
+
+namespace matchday::testing {
+namespace {
+
+// The Docker HEALTHCHECK command, run like Docker runs it: no database URL, no secret
+int healthcheck(const std::string& url) {
+    const std::string command =
+        std::string("env -i ") + MATCHDAY_ADMIN_BINARY + " healthcheck " + url + " >/dev/null 2>&1";
+    return WEXITSTATUS(std::system(command.c_str()));  // NOLINT(cert-env33-c): test only
+}
+
+using HealthcheckCliTest = ApiTest;
+
+TEST_F(HealthcheckCliTest, HealthyWhenTheUrlAnswers200) {
+    EXPECT_EQ(healthcheck(api().baseUrl() + "/api/v1/health/ready"), 0);
+    EXPECT_EQ(healthcheck(api().baseUrl() + "/api/v1/health"), 0);
+}
+
+TEST_F(HealthcheckCliTest, UnhealthyOnAnyOtherAnswer) {
+    EXPECT_EQ(healthcheck(api().baseUrl() + "/api/v1/no-such-endpoint"), 1);  // 404
+    const SchemaBehind behind(db());
+    EXPECT_EQ(healthcheck(api().baseUrl() + "/api/v1/health/ready"), 1);  // 503
+}
+
+TEST_F(HealthcheckCliTest, UnhealthyWhenNothingListens) {
+    EXPECT_EQ(healthcheck("http://127.0.0.1:" + std::to_string(findFreePort()) + "/"), 1);
+    EXPECT_EQ(healthcheck("https://127.0.0.1:8080/"), 1) << "only http:// is accepted";
 }
 
 }  // namespace

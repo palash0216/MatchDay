@@ -2,12 +2,15 @@
 //
 //   matchday-admin create-user --email anna@example.org --name "Anna Admin" --role ADMIN
 //   matchday-admin import --league bl1 --season 2024 [--dry-run]
+//   matchday-admin healthcheck [URL]
 //
 // The password is NEVER a command-line argument (it would end up in the shell
 // history and be visible to every user in `ps`). It is read from the terminal
 // without echo, or — for scripts — as one line from standard input.
+#include <drogon/HttpClient.h>
 #include <drogon/drogon.h>
 #include <termios.h>
+#include <trantor/net/EventLoopThread.h>
 #include <unistd.h>
 
 #include <cstddef>
@@ -37,7 +40,10 @@ int usage() {
                  "      Roles: ADMIN, COACH, PLAYER, REFEREE. Password is read from the terminal.\n"
                  "  matchday-admin import --league SHORTCUT --season YEAR [--dry-run]\n"
                  "      From OpenLigaDB, e.g. --league bl1 --season 2024 (= 2024/25).\n"
-                 "Needs MATCHDAY_DATABASE_URL.\n";
+                 "  matchday-admin healthcheck [URL]\n"
+                 "      Exit 0 if URL answers 200 within 2 s, else 1. Default:\n"
+                 "      http://127.0.0.1:8080/api/v1/health/ready (Docker HEALTHCHECK).\n"
+                 "create-user and import need MATCHDAY_DATABASE_URL.\n";
     return EXIT_FAILURE;
 }
 
@@ -249,6 +255,46 @@ int importSeason(std::span<char*> args) {
     return EXIT_SUCCESS;
 }
 
+// For the container's HEALTHCHECK: the runtime image has no curl (smaller, less to
+// patch). Needs no database and no secret, only the server's own HTTP port.
+// Silent when healthy; on failure one line on stderr, which `docker inspect` shows.
+int healthcheck(std::span<char*> args) {
+    constexpr const char* kDefaultUrl = "http://127.0.0.1:8080/api/v1/health/ready";
+    constexpr double kTimeoutSeconds = 2.0;
+    if (args.size() > 1) {
+        return usage();
+    }
+    const std::string url = args.empty() ? kDefaultUrl : args[0];
+    const std::string scheme = "http://";  // only the container itself, never TLS
+    if (!url.starts_with(scheme)) {
+        std::cerr << "healthcheck: URL must start with http://\n";
+        return EXIT_FAILURE;
+    }
+    const auto pathStart = url.find('/', scheme.size());
+    const auto base = url.substr(0, pathStart);
+    const auto path = pathStart == std::string::npos ? "/" : url.substr(pathStart);
+
+    trantor::EventLoopThread loop("healthcheck");  // declared first: outlives the client
+    loop.run();
+    const auto client = drogon::HttpClient::newHttpClient(base, loop.getLoop());
+    auto request = drogon::HttpRequest::newHttpRequest();
+    request->setPath(path);
+    const auto [result, response] = client->sendRequest(request, kTimeoutSeconds);
+    if (result != drogon::ReqResult::Ok || !response) {
+        std::cerr << "healthcheck: no answer from " << url << " (" << drogon::to_string(result)
+                  << ")\n";
+        return EXIT_FAILURE;
+    }
+    if (response->statusCode() != drogon::k200OK) {
+        constexpr std::size_t kMaxBody = 200;
+        std::cerr << "healthcheck: " << url << " answered "
+                  << static_cast<int>(response->statusCode()) << ": "
+                  << std::string(response->body()).substr(0, kMaxBody) << '\n';
+        return EXIT_FAILURE;
+    }
+    return EXIT_SUCCESS;
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -262,6 +308,9 @@ int main(int argc, char* argv[]) {
         }
         if (std::string(args[1]) == "import") {
             return importSeason(args.subspan(2));
+        }
+        if (std::string(args[1]) == "healthcheck") {
+            return healthcheck(args.subspan(2));
         }
         return usage();
     } catch (const std::exception& error) {
