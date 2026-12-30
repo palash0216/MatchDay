@@ -2,7 +2,8 @@
 
 How the server behaves when something else starts, watches and stops it: Docker,
 Docker Compose, later Kubernetes. For building and local development see
-[development-setup.md](development-setup.md).
+[development-setup.md](development-setup.md); for the Docker images see
+[containers.md](containers.md).
 
 ## Configuration
 

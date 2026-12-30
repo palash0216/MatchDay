@@ -147,11 +147,22 @@ add_executable(matchday-migrate
 matchday_configure_target(matchday-migrate)
 target_link_libraries(matchday-migrate PRIVATE matchday_db)
 
-# --- Tests (GoogleTest + CTest)
-enable_testing()
-add_subdirectory(tests)
+# --- Tests (GoogleTest + CTest). OFF in the Docker image: it needs only the programs.
+option(MATCHDAY_BUILD_TESTS "Build the unit and integration tests" ON)
+if(MATCHDAY_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
 
 option(MATCHDAY_BUILD_BENCHMARKS "Build the Google Benchmark microbenchmarks" OFF)
 if(MATCHDAY_BUILD_BENCHMARKS)
     add_subdirectory(benchmarks)
 endif()
+
+# --- Install: the layout of the Docker image (cmake --install build --prefix /app)
+#   bin/        matchday, matchday-admin, matchday-migrate
+#   db/migrations/   the SQL files matchday-migrate applies
+#   config/config.json   non-secret defaults (listener, threads, log level)
+install(TARGETS matchday matchday-admin matchday-migrate RUNTIME DESTINATION bin)
+install(DIRECTORY db/migrations DESTINATION db FILES_MATCHING PATTERN "V*__*.sql")
+install(FILES config/config.json DESTINATION config)
