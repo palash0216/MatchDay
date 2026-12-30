@@ -15,6 +15,9 @@ ImportService::ImportService(const drogon::orm::DbClientPtr& db,
 
 drogon::Task<importer::ImportRunRecord> ImportService::start(
     importer::ImportRequest request) const {
+    if (stopped_) {
+        throw ImportsStopped();
+    }
     const auto& config = importer_->config();
     // A soft limit: two requests at the same moment may both pass (then 4 instead of 3).
     // Good enough for a guard against piling up; the hard rule (one per league and
@@ -31,15 +34,23 @@ drogon::Task<importer::ImportRunRecord> ImportService::start(
         throw importer::ImportAlreadyRunning();
     }
     // The lambda keeps importer and source alive even if the service went away
-    worker_->queueInLoop([importer = importer_, source = source_, id = *runId, request] {
-        (void)importer->complete(id, request);  // never throws; the outcome is in import_run
-    });
+    ++*pending_;
+    worker_->queueInLoop(
+        [importer = importer_, source = source_, pending = pending_, id = *runId, request] {
+            (void)importer->complete(id, request);  // never throws; outcome is in import_run
+            --*pending;
+        });
     // Usually still RUNNING; a very fast import may already be finished here
     auto run = co_await repository_.findRun(*runId);
     if (!run) {
         throw std::logic_error("import run disappeared right after it was created");
     }
     co_return std::move(*run);
+}
+
+void ImportService::stop() {
+    stopped_.store(true);
+    importer_->requestStop();
 }
 
 drogon::Task<std::optional<ImportRunDetails>> ImportService::find(std::int64_t runId) const {

@@ -65,8 +65,8 @@ cd frontend && npm ci && npm run dev # http://localhost:5173
 
 | | Count | Run |
 |---|---|---|
-| Backend unit, integration and API tests | 399 | `ctest --preset integration` (needs the test database) |
-| Frontend unit and component tests | 79 | `npm run check` (also lint, types, coverage, build, bundle size) |
+| Backend unit, integration and API tests | 432 | `ctest --preset integration` (needs the test database) |
+| Frontend unit and component tests | 81 | `npm run check` (also lint, types, coverage, build, bundle size) |
 | End-to-end + accessibility, real browser | 11 | `npm run e2e` (needs the backend) |
 
 Every safety mechanism has a mutation check: the fix was removed once and a test had
@@ -80,6 +80,7 @@ to fail. Details: [docs/testing.md](docs/testing.md).
 | [Architecture decisions](docs/adr/) | why C++/Drogon, JWT, the import design, the frontend setup |
 | [API (OpenAPI)](docs/api/openapi.yaml) | every endpoint |
 | [Security](docs/security.md) · [Data import](docs/data-import.md) · [Performance](docs/performance.md) | how it works and what was measured |
+| [Operations](docs/operations.md) | configuration, health checks, graceful shutdown |
 | [Frontend](docs/frontend.md) · [E2E tests](frontend/e2e/README.md) | pages, state, tests |
 
 ## Status

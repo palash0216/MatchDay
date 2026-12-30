@@ -13,7 +13,8 @@ export interface paths {
         };
         /**
          * Liveness check (process is running)
-         * @description Never touches the database. Used later as the Kubernetes liveness probe.
+         * @description Never touches the database. Only a failing liveness check should make an
+         *     orchestrator restart the container: a database outage is not fixed by a restart.
          */
         get: operations["getLiveness"];
         put?: never;
@@ -32,9 +33,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Readiness check (database reachable)
-         * @description Runs `SELECT 1` against the database (5 s timeout).
-         *     Used later as the Kubernetes readiness probe.
+         * Readiness check (database reachable, schema up to date, not shutting down)
+         * @description Send traffic to this instance only while this answers 200 (load balancer,
+         *     Kubernetes readiness probe). 503 when
+         *     - the database is unreachable (5 s timeout),
+         *     - the database schema is older than this build needs (`schema.current` <
+         *       `schema.required`): run `matchday-migrate`,
+         *     - a graceful shutdown has started (SIGTERM): `status` is `shutting-down`.
+         *     `reason` says which, in words.
          */
         get: operations["getReadiness"];
         put?: never;
@@ -547,10 +553,22 @@ export interface components {
         };
         Readiness: {
             /** @enum {string} */
-            status: "ok" | "unavailable";
-            /** @enum {string} */
-            database: "up" | "down";
-            /** @example 0.1.0 */
+            status: "ok" | "unavailable" | "shutting-down";
+            /**
+             * @description Missing while shutting down
+             * @enum {string}
+             */
+            database?: "up" | "down";
+            /** @description Only when the database is up */
+            schema?: {
+                /** @description Highest applied migration (0 = none) */
+                current: number;
+                /** @description Newest migration this build needs */
+                required: number;
+            };
+            /** @description Why not ready; missing when ready */
+            reason?: string;
+            /** @example 0.8.0 */
             version: string;
         };
         ClubCreate: {
@@ -822,7 +840,11 @@ export interface components {
             /** Format: date-time */
             finishedAt: string | null;
             counts: components["schemas"]["ImportCounts"];
-            /** @description Why the run FAILED (nothing of the season was written then) */
+            /**
+             * @description Why the run FAILED (nothing of the season was written then).
+             *     `interrupted by shutdown`: the server was stopped before the import started
+             *     writing; start it again.
+             */
             error: string | null;
         };
         ImportIssue: {
@@ -979,7 +1001,7 @@ export interface operations {
                     "application/json": components["schemas"]["Readiness"];
                 };
             };
-            /** @description Database not reachable */
+            /** @description Not ready (see `status` and `reason`) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1865,6 +1887,15 @@ export interface operations {
                 headers: {
                     /** @description Seconds until a new attempt makes sense (60) */
                     "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The server is shutting down and takes no new imports (`shutting-down`) */
+            503: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content: {

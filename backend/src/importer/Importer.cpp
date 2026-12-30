@@ -28,7 +28,13 @@ ImportReport Importer::complete(std::int64_t runId, const ImportRequest& request
     report.runId = runId;
     RunOutcome outcome;
     try {
+        if (stopRequested_) {
+            throw ImportInterrupted();  // queued, never started
+        }
         auto season = source_.fetchSeason(request.leagueShortcut, request.seasonYear);
+        if (stopRequested_) {
+            throw ImportInterrupted();  // fetched, nothing written yet
+        }
         outcome.issues = std::move(season.issues);  // what the parser skipped
         const auto applied =
             drogon::sync_wait(repository_.apply(std::move(season), request.dryRun));

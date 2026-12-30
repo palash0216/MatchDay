@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(matchday
-    VERSION 0.7.1
+    VERSION 0.8.0
     DESCRIPTION "Matchday backend"
     LANGUAGES CXX)
 
@@ -76,6 +76,7 @@ target_link_libraries(matchday_domain PUBLIC Threads::Threads)
 # --- Executable: the HTTP server
 # --- Library: security building blocks (no HTTP, no database)
 add_library(matchday_security STATIC
+    src/security/ClientIp.cpp
     src/security/PasswordHasher.cpp
     src/security/RateLimiter.cpp
     src/security/TokenService.cpp)
@@ -89,6 +90,7 @@ target_compile_definitions(matchday_security PRIVATE JWT_DISABLE_PICOJSON)
 # A library (not part of the executable) so the integration tests can link the SAME code.
 add_library(matchday_app STATIC
     src/app/Application.cpp
+    src/app/SchemaCheck.cpp
     src/api/AuthController.cpp
     src/api/Authenticator.cpp
     src/api/HealthController.cpp
@@ -109,8 +111,23 @@ add_library(matchday_app STATIC
     src/service/SimulationService.cpp
     src/service/UserService.cpp)
 matchday_configure_target(matchday_app)
+# The newest migration this code needs: highest V###__*.sql in db/migrations.
+# CONFIGURE_DEPENDS: a new migration file re-runs this at the next build.
+file(GLOB MATCHDAY_MIGRATION_FILES CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/db/migrations/V*__*.sql")
+set(MATCHDAY_SCHEMA_VERSION 0)
+foreach(migration IN LISTS MATCHDAY_MIGRATION_FILES)
+    get_filename_component(migration_name "${migration}" NAME)
+    if(migration_name MATCHES "^V0*([0-9]+)__")
+        if(CMAKE_MATCH_1 GREATER MATCHDAY_SCHEMA_VERSION)
+            set(MATCHDAY_SCHEMA_VERSION ${CMAKE_MATCH_1})
+        endif()
+    endif()
+endforeach()
+message(STATUS "Matchday needs database schema V${MATCHDAY_SCHEMA_VERSION}")
+
 target_compile_definitions(matchday_app PUBLIC
-    MATCHDAY_VERSION="${PROJECT_VERSION}")
+    MATCHDAY_VERSION="${PROJECT_VERSION}"
+    MATCHDAY_SCHEMA_VERSION=${MATCHDAY_SCHEMA_VERSION})
 target_link_libraries(matchday_app PUBLIC matchday_domain matchday_security matchday_importer Drogon::Drogon)
 
 # --- Executable: only main() — configuration and wiring
