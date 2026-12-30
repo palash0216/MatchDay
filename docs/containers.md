@@ -79,3 +79,64 @@ docker run --rm matchday-backend ldd /app/bin/matchday             # only libc, 
 docker history --no-trunc matchday-backend | grep -iE "secret|password|token" || echo "no secrets in layers"
 docker inspect matchday-backend --format '{{json .Config.Labels}}'
 ```
+
+## Frontend image
+
+```bash
+docker build -t matchday-frontend \
+  --build-arg VERSION=0.8.0 --build-arg REVISION="$(git rev-parse --short HEAD)" \
+  frontend
+frontend/docker/test-image.sh        # builds it and runs every check below
+```
+
+### What is inside
+
+| Stage | Base | Contents |
+|---|---|---|
+| `build` | `node:26-alpine` | `npm ci`, `npm run build` (typecheck + Vite production build with the CSP meta tag) |
+| `runtime` | `nginxinc/nginx-unprivileged:1.30-alpine` | `dist/` in `/usr/share/nginx/html`, the nginx config template, the security-header snippet |
+
+Node, npm and `node_modules` never reach the runtime image. nginx-unprivileged runs as
+user `nginx` (UID 101) on port 8080.
+
+### What nginx does (`frontend/docker/default.conf.template`)
+
+| Request | Answer |
+|---|---|
+| `/`, `/index.html` | the app, `Cache-Control: no-cache` (it names the current asset files) |
+| `/seasons/3/matches` and every other path that is not a file | `index.html` too: **SPA fallback**, so reloading a deep link works |
+| `/assets/…` | the file, `public, max-age=31536000, immutable` (hashed names never change); missing → **404**, not `index.html` |
+| `/api/…` | forwarded unchanged to `$MATCHDAY_BACKEND`, with `X-Forwarded-For` (appended) and `X-Forwarded-Proto` |
+| `/healthz` | `ok`: the frontend's own health, independent of the backend |
+
+- **Security headers** on every app response, errors included: the CSP from the
+  `<meta>` tag **plus** `frame-ancestors 'none'` (only works as a header),
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`.
+  `/api/` responses keep the backend's own headers, which are stricter for JSON.
+- **The `add_header` trap:** in nginx, an `add_header` inside a `location` cancels
+  *all* `add_header` lines of the server block. So the headers are a snippet included
+  in each location that serves the app. Moving them to the server level puts a second
+  CSP on `/api/` responses, and `check-proxy.sh` catches that.
+- **Backend found at request time** (`resolver` + variable): a restarted backend
+  container with a new IP is found within 10 s instead of never.
+- gzip for HTML, JS, CSS, JSON, SVG; `server_tokens off`; request bodies over 1 MB → 413.
+
+### Settings
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MATCHDAY_BACKEND` | `backend:8080` | where `/api/` goes (host:port) |
+| `MATCHDAY_RESOLVER` | `127.0.0.11` | DNS server that finds it (Docker's DNS on user-defined networks; Kubernetes in Phase 12) |
+
+### Tests
+
+`frontend/docker/check-proxy.sh URL` checks a running instance: 48 checks covering
+every rule above, including that the header CSP equals the meta CSP + `frame-ancestors`
+(so the two copies cannot drift apart). `test-image.sh` builds the image, starts it with
+a stub backend (the same image with an echo config) on a private network, runs
+`check-proxy.sh`, and adds container checks: `healthy`, non-root, no `.env` or
+`node_modules` inside, size.
+
+Mutation checks on the config (Dec 2026), each caught: headers at server level (the
+`add_header` trap), missing asset served as `index.html`, headers without `always`
+(missing on 404), CSP drifted from the meta tag, no SPA fallback, `index.html` cacheable.
