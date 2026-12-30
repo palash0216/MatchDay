@@ -140,3 +140,77 @@ a stub backend (the same image with an echo config) on a private network, runs
 Mutation checks on the config (Dec 2026), each caught: headers at server level (the
 `add_header` trap), missing asset served as `index.html`, headers without `always`
 (missing on 404), CSP drifted from the meta tag, no SPA fallback, `index.html` cacheable.
+
+## The whole stack (Docker Compose)
+
+```bash
+cp .env.example .env                              # once; set your own passwords and secret
+docker compose --profile app up -d --build        # database, migrations, backend, frontend
+open http://localhost:8000                        # (WSL: just open it in the Windows browser)
+scripts/check-stack.sh                            # checks the running stack
+docker compose --profile app down                 # stop; data stays in the pgdata volume
+```
+
+`docker compose up -d` **without** the profile still starts only PostgreSQL, for native
+development, exactly as before.
+
+| Service | Image | Starts when | Reachable from the host |
+|---|---|---|---|
+| `db` | `postgres:17-alpine` | at once | `127.0.0.1:5432` (native development, integration tests) |
+| `migrate` | `matchday-backend:local` | `db` healthy; runs `matchday-migrate`, then exits | no |
+| `backend` | `matchday-backend:local` | `db` healthy and `migrate` exited with 0 | **no**: only through the frontend's `/api` |
+| `frontend` | `matchday-frontend:local` | `backend` healthy (readiness) | `127.0.0.1:8000` |
+
+**Networks.** `default` holds db, migrate, backend (and gives the backend internet
+access for imports). `proxy` (`10.250.250.0/24`) holds only frontend and backend. The
+frontend cannot even resolve the name `db`.
+
+**Trusted proxy: one address, not the network.** The frontend has the fixed address
+`10.250.250.10`, and the backend trusts exactly that (`MATCHDAY_TRUSTED_PROXIES`).
+Trusting the whole `proxy` network looks equivalent but is a hole: requests from the
+host arrive at nginx from the network's *gateway* (`.1`). With `.1` trusted, the
+backend would skip it and believe whatever the client wrote into `X-Forwarded-For`,
+so anyone could pick a fresh address for every login attempt. `check-stack.sh` checks
+this from the outside, and `ResolveClientIpComposeTest` in the backend documents both
+cases.
+
+**Database deviation from issue #101:** the issue planned the database as internal in
+the `app` profile. It keeps its port on `127.0.0.1` because native development and the
+integration tests use it. Making it profile-dependent would need a second database
+service and volume. Bound to localhost, it is not reachable from other machines.
+
+### Settings (.env)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | — | as before; the backend's database URL is built from them (`…@db:5432/…`). Avoid `@ : / ? #` in the password, they would break the URL |
+| `MATCHDAY_JWT_SECRET` | — | required by the backend; empty → it stops with `FATAL` (`docker compose logs backend`) |
+| `MATCHDAY_HTTP_PORT` | `8000` | host port of the app |
+| `MATCHDAY_PROXY_SUBNET`, `MATCHDAY_PROXY_IP` | `10.250.250.0/24`, `10.250.250.10` | change both together if the range collides with a network on your machine ("Pool overlaps") |
+
+### Checks
+
+`scripts/check-stack.sh`:
+- every service healthy, `migrate` exited with 0
+- app and readiness (schema current) through the proxy, CSP header present
+- frontend on `127.0.0.1` only, backend not published, database on `127.0.0.1` only
+- frontend reaches the backend but cannot resolve `db`
+- **client IP:** 5 failed logins with invented `X-Forwarded-For` → the 6th is 429 (the
+  invented addresses did not help), and a second, real client (a request made inside
+  the frontend container) is not blocked. Without the trusted proxy both would be
+  "the frontend", so that second request would be 429.
+
+Wait a minute between runs: the login checks count against the rate limit.
+
+End-to-end tests against the stack: `cd frontend && E2E_BASE_URL=http://localhost:8000 npm run e2e`
+([e2e/README.md](../frontend/e2e/README.md)).
+
+### Troubleshooting
+
+| Symptom | Cause |
+|---|---|
+| `frontend` never starts, `backend` "unhealthy" | `docker compose logs backend`: often `FATAL` (secret missing) or the database URL (special characters in the password) |
+| `migrate` exited with 1 | `docker compose logs migrate`: the database refused, or a migration file changed after it was applied |
+| "Pool overlaps with other one on this address space" | `MATCHDAY_PROXY_SUBNET` collides: set another range and `MATCHDAY_PROXY_IP` inside it |
+| port 8000 in use | `MATCHDAY_HTTP_PORT=8001` in `.env` |
+| old code after a change | `--build` forgotten: `docker compose --profile app up -d --build` |

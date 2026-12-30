@@ -33,6 +33,19 @@ Needs:
 
 If the backend is not running, the run stops at once with "The backend is not ready".
 
+### Against the Docker Compose stack
+
+```bash
+docker compose --profile app up -d --build        # app on http://localhost:8000
+cd frontend && set -a && source ../.env && set +a
+E2E_BASE_URL=http://localhost:8000 npm run e2e
+```
+
+With `E2E_BASE_URL`, Playwright starts nothing itself and tests the app at that
+address: here the real nginx with its security headers in front of the backend
+container. The admin user must exist in that database (the stack uses the same
+database as native development).
+
 ## What they cover
 
 | File                  | Checks                                                                                                                                                              |
