@@ -73,7 +73,7 @@ docker rm matchday-backend
 ### Checks
 
 ```bash
-docker image ls matchday-backend                                   # size (target < 200 MB)
+docker image ls matchday-backend                                   # size (budget 250 MB)
 docker run --rm matchday-backend id                                # uid=10001(matchday)
 docker run --rm matchday-backend ldd /app/bin/matchday             # only libc, libstdc++, libm, libgcc
 docker history --no-trunc matchday-backend | grep -iE "secret|password|token" || echo "no secrets in layers"
@@ -94,10 +94,25 @@ frontend/docker/test-image.sh        # builds it and runs every check below
 | Stage | Base | Contents |
 |---|---|---|
 | `build` | `node:26-alpine` | `npm ci`, `npm run build` (typecheck + Vite production build with the CSP meta tag) |
-| `runtime` | `nginxinc/nginx-unprivileged:1.30-alpine` | `dist/` in `/usr/share/nginx/html`, the nginx config template, the security-header snippet |
+| `runtime` | `nginx:1.30-alpine-slim` (official), run as user `nginx` (UID 101) | `dist/` in `/usr/share/nginx/html`, the nginx config template, the security-header snippet |
 
-Node, npm and `node_modules` never reach the runtime image. nginx-unprivileged runs as
-user `nginx` (UID 101) on port 8080.
+Node, npm and `node_modules` never reach the runtime image. The `-alpine-slim` variant
+leaves out curl, libxml2, libxslt, brotli and the njs module, which this config does
+not use. The first scan of the full variant: 90 MB and 39 fixable HIGH/CRITICAL
+findings, most of them in exactly those extras.
+
+**Official image, non-root by us.** `nginxinc/nginx-unprivileged` would do the non-root
+part out of the box, and it was the first choice. But in December 2026 it still shipped
+nginx 1.30.6, two and a half months after 1.30.7 had fixed a use-after-free in the
+resolver this config uses (CVE-2026-123634). The official image had 1.30.9. So
+convenience lost to being up to date. Running the official image as non-root takes:
+
+- `frontend/docker/nginx.conf`: our main config, with the PID file and temp files in
+  `/tmp`, logs to stdout/stderr, and no `user` directive (that one is for root)
+- `/etc/nginx/conf.d` owned by UID 101: the entrypoint renders the template there as
+  that user (if it cannot write, it only logs an error and nginx starts **without** our
+  server; `test-image.sh` would catch that). The image's own `default.conf` is removed
+- `USER 101`. The image's `STOPSIGNAL SIGQUIT` is nginx's graceful shutdown
 
 ### What nginx does (`frontend/docker/default.conf.template`)
 
@@ -214,3 +229,102 @@ End-to-end tests against the stack: `cd frontend && E2E_BASE_URL=http://localhos
 | "Pool overlaps with other one on this address space" | `MATCHDAY_PROXY_SUBNET` collides: set another range and `MATCHDAY_PROXY_IP` inside it |
 | port 8000 in use | `MATCHDAY_HTTP_PORT=8001` in `.env` |
 | old code after a change | `--build` forgotten: `docker compose --profile app up -d --build` |
+
+## Image checks
+
+```bash
+scripts/check-images.sh          # builds both images, then checks them; exit 0 = all passed
+```
+
+| # | Check | Tool | Fails when |
+|---|---|---|---|
+| 1 | Dockerfiles | hadolint (container, no network) | a rule is broken and not justified inline (`# hadolint ignore=…` with a reason) |
+| 2 | pinned | grep | any base or tool image has no `@sha256:` digest |
+| 3 | build | docker | a Dockerfile does not build (exit code 2) |
+| 4 | size | `docker image inspect` | backend > 250 MB, frontend > 50 MB (`BACKEND_BUDGET_MB`, `FRONTEND_BUDGET_MB`) |
+| 5 | secret files | `find` inside the image, as root | `.env`, `*.key`, `*.pem` (except CA bundles), SSH keys, `*.p12` |
+| 6 | vulnerabilities + secrets | Trivy | a HIGH or CRITICAL vulnerability **with a fix available**, a secret in any layer, or a base system **past its end of life** |
+
+Existing images instead of building: `SKIP_BUILD=1 BACKEND_IMAGE=… FRONTEND_IMAGE=… scripts/check-images.sh`.
+Exit codes are the ones CI will use (Phase 11): 0 passed, 1 a check failed, 2 could not run.
+
+**Budgets.** Frontend 50 MB (43 MB in Dec 2026). Backend 250 MB (206 MB): the issue
+planned 200, but about 40 MB of the image are the Ubuntu security updates below.
+An updated package does not replace the base image's files, it adds new copies in a
+layer on top. Dropping the updates to meet a number would trade a known fix for a
+smaller figure. The share shrinks when the base image catches up.
+
+**Security updates at build time.** Base images are rebuilt only every few weeks;
+distributions publish fixes in between. Both runtime stages therefore install pending
+updates (`apt-get upgrade`, `apk upgrade`) on top of the pinned base. The first scan
+showed why: a HIGH in Ubuntu's `login`/`passwd`, already fixed in the archive but not
+yet in the base image. The price is that two builds a month apart are not bit-for-bit
+identical. The scan checks every build, so that trade is worth it. The limit:
+nginx itself comes from nginx.org's own repository, so a fixed nginx needs a newer base
+image (`scripts/pin-images.sh`), not an upgrade inside it.
+
+**Why "with a fix available" (`--ignore-unfixed`):** a vulnerability without a fix cannot
+be solved by updating, so failing on it would only teach people to ignore the check.
+Fixable ones mean "update the base image": `scripts/pin-images.sh`. A finding we
+decide to live with goes into `.trivyignore`, with a reason and a review date.
+
+**The end-of-life trap (found by the "old base" proof below):** with only
+`--ignore-unfixed`, an image on nginx 1.24 passed. Its Alpine release is past its end
+of life, gets no fixes any more, and so every newer vulnerability counts as "unfixed".
+The older and more abandoned the base, the cleaner the scan looked. `--exit-on-eol`
+closes that: an end-of-life base fails the check by itself.
+
+The secret scanner (Trivy) finds known patterns: private keys, cloud and GitHub
+tokens. A `.env` line like `MATCHDAY_JWT_SECRET=…` matches none of them, which is why
+step 5 looks for the files themselves.
+
+### Pinned images, and the Trivy lesson
+
+Every image this project uses, both base images and tools, is written as
+`name:tag@sha256:digest`. The tag is for people ("Node 26"). Docker uses only the
+digest, which names one exact image and cannot be pointed elsewhere.
+
+That this matters was shown by Trivy itself: in March 2026 attackers used stolen
+credentials to point Trivy's tags (`latest`, `0.69.4`–`0.69.6`) on Docker Hub, and its
+GitHub Action tags, at malware that stole CI secrets. Everyone who pulled by tag got
+it. Consequences here:
+
+- tools pinned by digest like base images, never `latest`
+- Trivy gets the image as a **read-only tar file**, not the Docker socket (a container
+  with the socket controls the whole machine) and no secrets
+- hadolint gets only the Dockerfile on stdin, with no network
+
+A digest pins what you pinned. It cannot tell you that the image was clean the day you
+pinned it. Verifying the publisher's signatures is the next step (Phase 11).
+
+### Updating base images
+
+```bash
+scripts/pin-images.sh                        # re-resolves every tag to today's digest
+git diff                                     # which images changed
+scripts/check-images.sh                      # build + scan with the new images
+docker compose --profile app up -d --build   # and try the app
+```
+
+Do this when the scan reports fixable vulnerabilities, and regularly (monthly) for
+security fixes. Changing a version (e.g. `node:26` → `node:28`): edit the tag, then run
+`pin-images.sh`. Automated update pull requests (Dependabot/Renovate) come with CI.
+
+### Proving the checks work
+
+Each check was made to fail once on purpose:
+
+```bash
+# size: an impossible budget
+BACKEND_BUDGET_MB=10 SKIP_BUILD=1 scripts/check-images.sh            # step 4 fails
+
+# secret file: an image with a .env inside (a fake value)
+mkdir -p /tmp/leak && echo "MATCHDAY_JWT_SECRET=not-a-real-secret" > /tmp/leak/.env
+printf 'FROM matchday-frontend:check\nCOPY .env /usr/share/nginx/html/.env\n' |
+  docker build -q -t matchday-frontend:leak -f - /tmp/leak
+FRONTEND_IMAGE=matchday-frontend:leak SKIP_BUILD=1 scripts/check-images.sh   # step 5 fails
+
+# old base image: nginx 1.24 (end of life) with its known, fixed vulnerabilities
+docker build -q -t matchday-frontend:old --build-arg NGINX_IMAGE=nginx:1.24-alpine-slim frontend
+FRONTEND_IMAGE=matchday-frontend:old SKIP_BUILD=1 scripts/check-images.sh    # step 6 fails (end of life)
+```
