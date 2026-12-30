@@ -76,6 +76,12 @@ TEST(TokenService, TokenHasThreePartsAndDoesNotContainTheSecret) {
 TEST(TokenService, ShortSecretIsRefused) {
     EXPECT_THROW(TokenService("too-short"), std::invalid_argument);
     EXPECT_THROW(TokenService(std::string(31, 'x')), std::invalid_argument);
+}
+
+// Long enough, but published in .env.example: everyone could forge tokens with it
+TEST(TokenService, ThePlaceholderFromEnvExampleIsRefused) {
+    EXPECT_THROW(TokenService("change-me-generate-with-openssl-rand-base64-48"),
+                 std::invalid_argument);
     EXPECT_NO_THROW(TokenService(std::string(32, 'x')));
 }
 

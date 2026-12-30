@@ -1,7 +1,9 @@
 # Containers
 
 Docker images for Matchday (Phase 10). How the server behaves inside them (health
-checks, shutdown, configuration) is in [operations.md](operations.md).
+checks, shutdown, configuration) is in [operations.md](operations.md); why it is built
+this way is in [ADR 0005](adr/0005-containers.md). The quickest way to run everything is
+the README's "Run it with Docker".
 
 ## Backend image
 
