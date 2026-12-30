@@ -72,8 +72,10 @@ second signal, and the deadline.
 
 The proxy is the backend's only client, so the backend must be told which address
 to believe for rate limiting. See [security.md](security.md#hardening), "Client IP
-behind a reverse proxy". Set `MATCHDAY_TRUSTED_PROXIES` to the proxy's network, and
-**only** that: a trusted address can name any client it likes.
+behind a reverse proxy". Set `MATCHDAY_TRUSTED_PROXIES` to the proxy's **own address**, and only that: a
+trusted address can name any client it likes. Not the proxy's whole network: in Docker,
+requests from the host arrive from the network's gateway, which would then count as a
+proxy too ([containers.md](containers.md#the-whole-stack-docker-compose)).
 
 ## Logs
 

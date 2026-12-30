@@ -2,10 +2,14 @@ import { defineConfig, devices } from '@playwright/test'
 
 /**
  * End-to-end tests: the PRODUCTION build (with its CSP) in a real browser, against
- * the real backend. Start the backend first (see e2e/README.md); Playwright starts
- * the frontend itself (`vite preview`, which forwards /api to 127.0.0.1:8080).
+ * the real backend. Two ways (see e2e/README.md):
+ *   - default: Playwright starts the frontend itself (`vite preview`, which forwards
+ *     /api to 127.0.0.1:8080); start the backend first
+ *   - E2E_BASE_URL=http://localhost:8000: test an app that is already running, e.g.
+ *     the Docker Compose stack (nginx + backend + database); nothing is started
  */
-const baseURL = 'http://127.0.0.1:4173'
+const external = process.env.E2E_BASE_URL
+const baseURL = external ?? 'http://127.0.0.1:4173'
 
 export default defineConfig({
   testDir: 'e2e',
@@ -34,10 +38,12 @@ export default defineConfig({
       },
     },
   ],
-  webServer: {
-    command: 'npm run build && npx vite preview --port 4173 --strictPort',
-    url: baseURL,
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-  },
+  webServer: external
+    ? undefined
+    : {
+        command: 'npm run build && npx vite preview --port 4173 --strictPort',
+        url: baseURL,
+        reuseExistingServer: !process.env.CI,
+        timeout: 120_000,
+      },
 })

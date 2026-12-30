@@ -120,7 +120,11 @@ Decisions and alternatives: [ADR 0002](adr/0002-authentication.md).
   further left were written by the client and may be invented
   (`"6.6.6.6, 1.2.3.4"` → `1.2.3.4`). A broken header falls back to the proxy address,
   never to a value the client chose. A bad entry in the list stops the server at
-  startup. Code: `src/security/ClientIp.cpp`; tests: `ClientIpTest`, `ClientIpApiTest`.
+  startup. Trust the proxy's own address, not its network: in the Compose stack the
+  host's requests come from the Docker network's gateway, and a trusted gateway would
+  let every client choose its address (found while writing #101; checked by
+  `scripts/check-stack.sh`). Code: `src/security/ClientIp.cpp`; tests: `ClientIpTest`,
+  `ClientIpApiTest`.
 - **Logs:** a test captures all server logs at DEBUG level during login, `/me`
   and a role change and checks that no password, token or signing secret appears.
 - **Never run below INFO outside local debugging.** At TRACE, Drogon 1.9 writes raw

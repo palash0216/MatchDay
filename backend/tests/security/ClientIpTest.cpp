@@ -96,6 +96,18 @@ TEST_F(ResolveClientIpTest, MissingOrBrokenHeaderFallsBackToThePeer) {
     EXPECT_EQ(resolveClientIp("172.18.0.2", "172.18.0.9", proxy_), "172.18.0.2");
 }
 
+// The Compose stack (#101): requests from the host reach nginx from the proxy network's
+// GATEWAY. Trusting the whole network would make the gateway a "proxy" and let every
+// client choose its address; trusting only nginx's own address keeps it honest.
+TEST(ResolveClientIpComposeTest, TrustOnlyTheProxyNotItsWholeNetwork) {
+    const auto* const viaNginx = "6.6.6.1, 10.250.250.1";  // invented, then the gateway
+    EXPECT_EQ(resolveClientIp("10.250.250.10", viaNginx, TrustedProxies::parse("10.250.250.10")),
+              "10.250.250.1");
+    EXPECT_EQ(resolveClientIp("10.250.250.10", viaNginx, TrustedProxies::parse("10.250.250.0/24")),
+              "6.6.6.1")
+        << "documents the trap: with the whole subnet trusted, the client picks its address";
+}
+
 TEST_F(ResolveClientIpTest, SpacesAroundEntriesDoNotMatter) {
     EXPECT_EQ(resolveClientIp("172.18.0.2", "  1.2.3.4 ,172.18.0.9 ", proxy_), "1.2.3.4");
 }

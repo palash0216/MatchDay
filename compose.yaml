@@ -1,5 +1,13 @@
 name: matchday
 
+# Two ways to use this file (docs/containers.md):
+#
+#   docker compose up -d                          only PostgreSQL, for native development
+#   docker compose --profile app up -d --build    the whole app on http://localhost:8000
+#
+# Values come from .env (copy .env.example). Nothing secret is written here: ${…} are
+# filled in by Compose from .env when it starts the containers.
+
 services:
   db:
     image: postgres:17-alpine
@@ -8,17 +16,92 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    # Published on localhost only: native development and the integration tests use it.
+    # Not reachable from other machines. (In the app profile the backend reaches it
+    # over the internal network as "db".)
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./backend/db/init:/docker-entrypoint-initdb.d:ro 
+      - ./backend/db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 3s
       retries: 10
     restart: unless-stopped
+
+  # ---- profile "app": the whole application -------------------------------------
+
+  # One-off: brings the schema up to date, then exits. The backend starts only after
+  # it finished successfully, so it never meets an old schema.
+  migrate:
+    profiles: [app]
+    image: matchday-backend:local   # built by the backend service below
+    pull_policy: never
+    command: ["matchday-migrate", "db/migrations"]
+    environment:
+      MATCHDAY_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  backend:
+    profiles: [app]
+    build:
+      context: ./backend
+      args:
+        VERSION: ${MATCHDAY_IMAGE_VERSION:-local}
+    image: matchday-backend:local
+    environment:
+      MATCHDAY_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      # Not ":?" (required): Compose would then refuse even "docker compose up -d" for
+      # database-only development. An empty secret stops the backend at startup instead
+      # (FATAL in "docker compose logs backend").
+      MATCHDAY_JWT_SECRET: ${MATCHDAY_JWT_SECRET:-}
+      # Exactly the frontend's nginx, nothing else: its X-Forwarded-For names the real
+      # client (login rate limits per client). NOT the whole proxy network: requests
+      # from the host arrive there from the network's gateway (.1), and trusting that
+      # would let any client choose its address with X-Forwarded-For.
+      MATCHDAY_TRUSTED_PROXIES: ${MATCHDAY_PROXY_IP:-10.250.250.10}
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks: [default, proxy]  # default: database + internet (imports); proxy: frontend
+    # No ports: the backend is reached only through the frontend's /api
+    restart: unless-stopped
+    stop_grace_period: 10s  # SIGTERM, then 10 s for the graceful shutdown (default 8 s)
+
+  frontend:
+    profiles: [app]
+    build:
+      context: ./frontend
+      args:
+        VERSION: ${MATCHDAY_IMAGE_VERSION:-local}
+    image: matchday-frontend:local
+    environment:
+      MATCHDAY_BACKEND: backend:8080
+    ports:
+      - "127.0.0.1:${MATCHDAY_HTTP_PORT:-8000}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy  # readiness: database up, schema current
+    networks:
+      proxy:  # only this network: it cannot even see the database
+        ipv4_address: ${MATCHDAY_PROXY_IP:-10.250.250.10}  # fixed: the backend trusts it
+    restart: unless-stopped
+
+networks:
+  # Frontend <-> backend. A fixed range, so the frontend can have a fixed address that
+  # the backend trusts. If it collides with a network on your machine, set both
+  # MATCHDAY_PROXY_SUBNET and MATCHDAY_PROXY_IP (an address inside it) in .env.
+  proxy:
+    ipam:
+      config:
+        - subnet: ${MATCHDAY_PROXY_SUBNET:-10.250.250.0/24}
 
 volumes:
   pgdata:
