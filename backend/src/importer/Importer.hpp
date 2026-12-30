@@ -2,6 +2,7 @@
 
 #include <drogon/orm/DbClient.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <optional>
@@ -37,6 +38,12 @@ public:
         : std::runtime_error("an import for this league and season is already running") {}
 };
 
+// The server is shutting down; the import had not started writing yet
+class ImportInterrupted : public std::runtime_error {
+public:
+    ImportInterrupted() : std::runtime_error("interrupted by shutdown") {}
+};
+
 struct ImporterConfig {
     std::string source = "openligadb";
     std::chrono::minutes staleAfter{30};  // RUNNING longer than this = its server died
@@ -64,6 +71,14 @@ public:
     // begin() + complete()
     ImportReport run(const ImportRequest& request);
 
+    // Shutdown: from now on complete() ends as FAILED "interrupted by shutdown" — before
+    // fetching, and after fetching but before writing. Once the write transaction has
+    // begun it is finished (seconds); stopping there would only waste the work.
+    // Safe to call from any thread.
+    void requestStop() {
+        stopRequested_.store(true);
+    }
+
     [[nodiscard]] const ImporterConfig& config() const {
         return config_;
     }
@@ -73,6 +88,7 @@ private:
     MatchDataSource&
         source_;  // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members): outlives us
     ImporterConfig config_;
+    std::atomic<bool> stopRequested_{false};
 };
 
 }  // namespace matchday::importer

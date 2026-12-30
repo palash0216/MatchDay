@@ -19,6 +19,22 @@ namespace matchday::testing {
 
 namespace {
 
+// Stops the server after the last test (gtest calls TearDown once at the end)
+class ServerEnvironment : public ::testing::Environment {
+public:
+    void TearDown() override {
+        TestServer::instance().stop();
+    }
+};
+
+// Registered during static initialisation, before main() runs the tests
+// NOLINTBEGIN(cert-err58-cpp,cppcoreguidelines-owning-memory): gtest takes ownership
+[[maybe_unused]] const auto* const kEnvironment =
+    ::testing::AddGlobalTestEnvironment(new ServerEnvironment);
+// NOLINTEND(cert-err58-cpp,cppcoreguidelines-owning-memory)
+
+}  // namespace
+
 // Ask the operating system for a free port: bind to port 0, read which one we got.
 // (Tiny race until the server binds it — acceptable in tests.)
 std::uint16_t findFreePort() {
@@ -42,22 +58,6 @@ std::uint16_t findFreePort() {
     return ntohs(address.sin_port);
 }
 
-// Stops the server after the last test (gtest calls TearDown once at the end)
-class ServerEnvironment : public ::testing::Environment {
-public:
-    void TearDown() override {
-        TestServer::instance().stop();
-    }
-};
-
-// Registered during static initialisation, before main() runs the tests
-// NOLINTBEGIN(cert-err58-cpp,cppcoreguidelines-owning-memory): gtest takes ownership
-[[maybe_unused]] const auto* const kEnvironment =
-    ::testing::AddGlobalTestEnvironment(new ServerEnvironment);
-// NOLINTEND(cert-err58-cpp,cppcoreguidelines-owning-memory)
-
-}  // namespace
-
 TestServer& TestServer::instance() {
     static TestServer server;
     return server;
@@ -80,7 +80,9 @@ TestServer::TestServer() {
         // Fast hashing: logins in tests must not cost 67 ms each
         application_.emplace(
             database.client(),
-            app::SecurityConfig{.jwtSecret = kTestJwtSecret, .hashCost = security::HashCost::Fast},
+            app::SecurityConfig{.jwtSecret = kTestJwtSecret,
+                                .hashCost = security::HashCost::Fast,
+                                .trustedProxies = security::TrustedProxies::parse(kTrustedProxy)},
             app::ImportConfig{.source = importSource_});  // never the real OpenLigaDB
 
         // app().run() blocks until quit(), so it gets its own thread
@@ -209,6 +211,21 @@ ApiResponse TestServer::postJson(const std::string& path, const Json::Value& bod
     Json::StreamWriterBuilder writer;
     writer["indentation"] = "";
     return post(path, Json::writeString(writer, body), auth);
+}
+
+ApiResponse TestServer::postJson(const std::string& path, const Json::Value& body,
+                                 const std::map<std::string, std::string>& headers) const {
+    Json::StreamWriterBuilder writer;
+    writer["indentation"] = "";
+    auto request = drogon::HttpRequest::newHttpRequest();
+    request->setMethod(drogon::Post);
+    request->setPath(path);
+    request->setBody(Json::writeString(writer, body));
+    request->setContentTypeCode(drogon::CT_APPLICATION_JSON);
+    for (const auto& [name, value] : headers) {
+        request->addHeader(name, value);
+    }
+    return execute(request, {});
 }
 
 }  // namespace matchday::testing

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <functional>
@@ -19,6 +20,7 @@ class TestImportSource final : public importer::MatchDataSource {
 public:
     importer::ExternalSeason fetchSeason(const std::string& leagueShortcut,
                                          int seasonYear) override {
+        ++fetches_;  // before the gate: "an import is fetching right now"
         std::unique_lock lock(mutex_);
         // Never wait forever: a forgotten release() must not hang the whole test run
         (void)gateOpened_.wait_for(lock, std::chrono::seconds(10), [this] { return !held_; });
@@ -46,7 +48,13 @@ public:
         data_ = recorded();
         failure_ = nullptr;
         held_ = false;
+        fetches_ = 0;
         gateOpened_.notify_all();
+    }
+
+    // How often fetchSeason() was called since reset()
+    [[nodiscard]] int fetches() const {
+        return fetches_.load();
     }
 
     void hold() {
@@ -71,6 +79,8 @@ public:
     }
 
 private:
+    std::atomic<int> fetches_{0};
+
     static importer::ExternalSeason recorded() {
         const auto teams = importer::testdata::teamsJson();
         const auto matches = importer::testdata::matchesJson();

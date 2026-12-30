@@ -10,6 +10,7 @@ add_executable(matchday_tests
     domain/GoalModelTest.cpp
     domain/RandomTest.cpp
     domain/SeasonSimulatorTest.cpp
+    security/ClientIpTest.cpp
     security/PasswordHasherTest.cpp
     security/TokenServiceTest.cpp
     security/RateLimiterTest.cpp
@@ -59,17 +60,22 @@ add_executable(matchday_integration_tests
     integration/ExternalDataSchemaTest.cpp
     integration/ImporterTest.cpp
     integration/ImportApiTest.cpp
-    integration/SeasonListApiTest.cpp)
+    integration/SeasonListApiTest.cpp
+    integration/ContainerReadyApiTest.cpp
+    integration/SchemaCheckTest.cpp
+    integration/ImportShutdownTest.cpp
+    integration/GracefulShutdownTest.cpp)
 matchday_configure_target(matchday_integration_tests)
 target_compile_definitions(matchday_integration_tests PRIVATE
     MATCHDAY_MIGRATIONS_DIR="${PROJECT_SOURCE_DIR}/db/migrations"
     MATCHDAY_ADMIN_BINARY="$<TARGET_FILE:matchday-admin>"
+    MATCHDAY_SERVER_BINARY="$<TARGET_FILE:matchday>"
     MATCHDAY_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
     JWT_DISABLE_PICOJSON)
 # OpenLigaDbTestData.hpp (recorded responses) lives with the importer unit tests
 target_include_directories(matchday_integration_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/importer)
-# The CLI test runs the real matchday-admin binary -> build it first
-add_dependencies(matchday_integration_tests matchday-admin)
+# The CLI and shutdown tests run the real binaries -> build them first
+add_dependencies(matchday_integration_tests matchday-admin matchday)
 target_link_libraries(matchday_integration_tests PRIVATE
     matchday_app
     matchday_importer

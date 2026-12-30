@@ -94,6 +94,11 @@ drogon::Task<drogon::HttpResponsePtr> ImportController::start(drogon::HttpReques
              .detail = "Up to 3 imports can run or wait at the same time. Try again later."});
         response->addHeader("Retry-After", "60");
         co_return response;
+    } catch (const service::ImportsStopped&) {
+        co_return makeProblem({.status = drogon::k503ServiceUnavailable,
+                               .type = "shutting-down",
+                               .title = "Shutting down",
+                               .detail = "The server is shutting down. Try again in a moment."});
     }
     if (!run) {
         co_return makeProblem(

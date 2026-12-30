@@ -105,13 +105,13 @@ cmake --build --preset debug
 Quick check (second terminal):
 ```bash
 curl -i http://localhost:8080/api/v1/health         # liveness: process is running
-curl -i http://localhost:8080/api/v1/health/ready   # readiness: database reachable
+curl -i http://localhost:8080/api/v1/health/ready   # readiness: database + schema
 ```
 
 | Endpoint | Meaning |
 |---|---|
 | `GET /api/v1/health` | Liveness: never touches the database |
-| `GET /api/v1/health/ready` | Readiness: runs `SELECT 1`; 503 if the database is down |
+| `GET /api/v1/health/ready` | Readiness: 503 if the database is down, its schema is older than the code needs, or the server is shutting down ([operations.md](operations.md)) |
 | `GET/POST /api/v1/clubs`, `GET /api/v1/clubs/{id}` | Club repository (first DB-backed endpoints) |
 
 ## 8. Development seed data

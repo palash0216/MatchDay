@@ -4,6 +4,7 @@
 #include <json/json.h>
 #include <trantor/net/EventLoopThread.h>
 
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
@@ -14,6 +15,9 @@
 #include "app/Application.hpp"
 
 namespace matchday::testing {
+
+// A port nobody listens on right now (bind to port 0, read which one we got)
+std::uint16_t findFreePort();
 
 // Fixed secret for the test server (tests may create their own tokens with it)
 inline constexpr const char* kTestJwtSecret = "test-secret-that-is-long-enough-for-hs256!";
@@ -59,6 +63,9 @@ public:
     // because a string literal converts to both std::string and Json::Value.
     [[nodiscard]] ApiResponse postJson(const std::string& path, const Json::Value& body,
                                        const Bearer& auth = {}) const;
+    // With extra request headers, e.g. {{"X-Forwarded-For", "203.0.113.7"}}
+    [[nodiscard]] ApiResponse postJson(const std::string& path, const Json::Value& body,
+                                       const std::map<std::string, std::string>& headers) const;
     [[nodiscard]] ApiResponse send(drogon::HttpMethod method, const std::string& path,
                                    const Bearer& auth = {}) const;
 
@@ -66,6 +73,15 @@ public:
 
     // Fresh login rate-limit counters (all tests come from 127.0.0.1)
     void resetLoginRateLimits() const;
+
+    // Requests currently between routing and response (graceful shutdown counter)
+    [[nodiscard]] int inFlightRequests() const {
+        return application_ ? application_->inFlightRequests() : -1;
+    }
+
+    // The test server treats 127.0.0.1 (every test request) as a trusted reverse proxy,
+    // so tests can name a client with X-Forwarded-For
+    static constexpr const char* kTrustedProxy = "127.0.0.1";
 
     // What POST /api/v1/imports imports from (instead of OpenLigaDB)
     [[nodiscard]] TestImportSource& importSource() const {

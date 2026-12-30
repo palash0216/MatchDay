@@ -8,8 +8,9 @@
 
 namespace matchday::api {
 
-AuthController::AuthController(std::shared_ptr<service::AuthService> auth)
-    : auth_(std::move(auth)) {}
+AuthController::AuthController(std::shared_ptr<service::AuthService> auth,
+                               security::TrustedProxies trustedProxies)
+    : auth_(std::move(auth)), trustedProxies_(std::move(trustedProxies)) {}
 
 // POST /api/v1/auth/login   {"email": "...", "password": "..."}
 drogon::Task<drogon::HttpResponsePtr> AuthController::login(drogon::HttpRequestPtr req) const {
@@ -23,9 +24,13 @@ drogon::Task<drogon::HttpResponsePtr> AuthController::login(drogon::HttpRequestP
                                          "'password'."});
     }
 
+    // Behind the reverse proxy the peer is always the proxy: without this, one client's
+    // failed logins would block everyone (the per-IP limit would be one global limit)
+    const auto clientIp = security::resolveClientIp(
+        req->peerAddr().toIp(), req->getHeader("x-forwarded-for"), trustedProxies_);
     const auto result = co_await auth_->login({.email = (*json)["email"].asString(),
                                                .password = (*json)["password"].asString(),
-                                               .clientIp = req->peerAddr().toIp()});
+                                               .clientIp = clientIp});
 
     if (const auto* limited = std::get_if<service::TooManyAttempts>(&result)) {
         auto response = makeProblem({.status = drogon::k429TooManyRequests,

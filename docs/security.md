@@ -112,6 +112,15 @@ Decisions and alternatives: [ADR 0002](adr/0002-authentication.md).
   `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`.
   No `Server` header. `Strict-Transport-Security` comes with HTTPS (Phase 13).
 - **Request bodies** over 64 KiB → **413**.
+- **Client IP behind a reverse proxy** (Phase 10): behind a proxy every request comes
+  from the proxy's address, so one client's failed logins would block everybody. The
+  real client is in `X-Forwarded-For` — but anyone can send that header. So it is used
+  **only** when the request comes from a proxy listed in `MATCHDAY_TRUSTED_PROXIES`
+  (default: none), and then from the **right**: each proxy appends what it saw, entries
+  further left were written by the client and may be invented
+  (`"6.6.6.6, 1.2.3.4"` → `1.2.3.4`). A broken header falls back to the proxy address,
+  never to a value the client chose. A bad entry in the list stops the server at
+  startup. Code: `src/security/ClientIp.cpp`; tests: `ClientIpTest`, `ClientIpApiTest`.
 - **Logs:** a test captures all server logs at DEBUG level during login, `/me`
   and a role change and checks that no password, token or signing secret appears.
 - **Never run below INFO outside local debugging.** At TRACE, Drogon 1.9 writes raw
@@ -119,8 +128,7 @@ Decisions and alternatives: [ADR 0002](adr/0002-authentication.md).
   headers (tokens). Found by the log test, which first ran at TRACE. The server logs
   a warning at startup when the level is below INFO.
 
-Limits: counters are per instance and reset on restart; behind a reverse proxy
-the client IP must come from a trusted `X-Forwarded-For` (Phase 12).
+Limits: counters are per instance and reset on restart.
 
 ## Creating the first administrator
 
@@ -173,10 +181,11 @@ callers: anonymous, invalid token, no roles, PLAYER, COACH, REFEREE, ADMIN
   list (roles are re-checked, but a valid token of an existing user works until it expires).
 - **No MFA, no email verification, no password reset** (no mail service yet).
 - **Rate-limit counters** are per instance and lost on restart; with several
-  instances they need a shared store (Phase 12). Behind a proxy the client IP must
-  come from a trusted `X-Forwarded-For`.
+  instances they need a shared store (Phase 12).
 - **Audit trail** is log lines only, no tamper-resistant audit table.
-- **CORS** not configured yet — needed when the React frontend arrives (Phase 9).
+- **CORS** not configured — and not needed: the browser reaches app and API on the
+  same origin through a proxy (ADR 0004, Decision 5). If that ever changes: an
+  explicit allow-list, never `*` with credentials.
 - **Secret rotation:** changing `MATCHDAY_JWT_SECRET` logs everyone out; no key IDs (`kid`) yet.
 - A real dev database password was once committed to `.env.example`; it was rotated,
   and `.env.example` now holds placeholders only.
