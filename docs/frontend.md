@@ -134,6 +134,13 @@ passed with the bug: one reason for real-browser tests (#91).
    cell; both bars ended up under "Title". Fix: the flex layout is on a `<div>` inside
    the cell. jsdom computes no layout, so this is checked in the browser (#91).
 
+## Docker image
+
+In production a small nginx serves the built app and forwards `/api` to the backend:
+`frontend/Dockerfile`, config in `frontend/docker/`. Build and check it with
+`frontend/docker/test-image.sh`. What nginx does (SPA fallback, caching, security
+headers, `/api` proxy) and its settings: [containers.md](containers.md#frontend-image).
+
 ## Structure
 
 ```

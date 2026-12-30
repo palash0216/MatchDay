@@ -1,0 +1,16 @@
+# What `docker build frontend` must NOT send: dependencies (installed fresh in the
+# image with npm ci), build and test output, secrets.
+node_modules/
+dist/
+coverage/
+test-results/
+playwright-report/
+blob-report/
+*.log
+
+# Secrets — never in an image, not even in a build layer
+.env
+.env.*
+
+Dockerfile
+.dockerignore

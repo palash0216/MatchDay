@@ -1,0 +1,12 @@
+# A fake backend for test-image.sh: answers every request with what it received,
+# so the test can see what the proxy forwards. Not part of the image.
+server {
+    listen 8080;
+    client_max_body_size 10m;
+    location / {
+        default_type application/json;
+        add_header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'" always;
+        add_header X-Stub "yes" always;
+        return 200 '{"uri":"$request_uri","xff":"$http_x_forwarded_for","proto":"$http_x_forwarded_proto"}';
+    }
+}
