@@ -1,0 +1,6 @@
+# Vulnerabilities we accept for now, one per line, each with a reason (scripts/check-images.sh).
+# Only for findings that have a fix we cannot take yet, or that do not affect us.
+# Format:
+#   CVE-2026-12345  # why it does not apply / what we wait for; added YYYY-MM-DD; review by YYYY-MM-DD
+#
+# Keep this list short: every line here is a known hole someone decided to live with.

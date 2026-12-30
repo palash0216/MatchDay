@@ -4,12 +4,13 @@
 #
 # Two stages: everything needed to BUILD (compiler, CMake, vcpkg — about 2 GB) stays in
 # the first; the image people run gets only the programs, migrations and config.
-# Base images are pinned in Issue "Image checks" (versions + digests).
+# The base image is pinned by digest: scripts/pin-images.sh resolves the tag to the
+# exact image and writes it here (docs/containers.md, "Updating base images").
 
-ARG UBUNTU_VERSION=24.04
+ARG UBUNTU_IMAGE=ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 
 # ------------------------------------------------------------------- build stage
-FROM ubuntu:${UBUNTU_VERSION} AS build
+FROM ${UBUNTU_IMAGE} AS build
 
 # bash with pipefail: in "a | b" a failing a must fail the step, not be hidden by b
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -18,7 +19,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # bison/flex/autotools/python for some ports (libpq, libsodium).
 # DL3008 (pin apt versions): not done on purpose — Ubuntu removes old package versions
 # from its archive, so pinned versions break the build within weeks. Instead the base
-# image is pinned and the result is scanned (Issue "Image checks").
+# image is pinned by digest and the result is scanned (scripts/check-images.sh).
 # hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -65,7 +66,7 @@ RUN cmake -S . -B build -G Ninja \
 # only glibc, libstdc++ (both in the base image) and CA certificates: imports call
 # OpenLigaDB over HTTPS, and OpenSSL (built with --openssldir=/etc/ssl) checks the
 # server certificate against /etc/ssl/certs.
-FROM ubuntu:${UBUNTU_VERSION} AS runtime
+FROM ${UBUNTU_IMAGE} AS runtime
 
 ARG VERSION=dev
 ARG REVISION=unknown
@@ -76,9 +77,14 @@ LABEL org.opencontainers.image.title="matchday-backend" \
       org.opencontainers.image.source="https://github.com/palash0216/MatchDay" \
       org.opencontainers.image.licenses="MIT"
 
-# DL3008: see the build stage
+# DL3008: see the build stage. "upgrade": base images are rebuilt only every few
+# weeks, Ubuntu's security fixes come out in between (found by the first scan: a HIGH
+# in login/passwd, fixed in the archive but not yet in the image). The base stays
+# pinned by digest; the packages on top get today's fixes; scripts/check-images.sh
+# checks the result.
 # hadolint ignore=DL3008
 RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 matchday \
