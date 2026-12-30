@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security problem
+    url: https://github.com/palash0216/MatchDay/blob/main/CONTRIBUTING.md#secrets-never-in-git-never-in-an-issue
+    about: Do not open a public issue for security problems; see CONTRIBUTING.md.

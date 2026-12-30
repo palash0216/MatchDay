@@ -19,6 +19,14 @@ TokenService::TokenService(std::string secret, std::chrono::seconds lifetime)
         throw std::invalid_argument("JWT secret must be at least " +
                                     std::to_string(kMinSecretBytes) + " bytes long");
     }
+    // The placeholder from .env.example is long enough, and public on GitHub: with it,
+    // anyone could sign their own ADMIN token. Copying .env.example and forgetting to
+    // edit it must stop the server, not run it with a known secret.
+    if (secret_.find("change-me") != std::string::npos) {
+        throw std::invalid_argument(
+            "JWT secret is still the placeholder from .env.example: generate one with "
+            "openssl rand -base64 48");
+    }
 }
 
 IssuedToken TokenService::issue(std::int64_t userId, const std::vector<Role>& roles) const {
